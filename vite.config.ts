@@ -32,6 +32,14 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Sin esto una version nueva NUNCA se activaba mientras el usuario tuviera la
+        // app abierta: con `injectRegister: false` el plugin no activa por su cuenta
+        // skipWaiting/clientsClaim (solo lo hace con el registro automatico), asi que
+        // el service worker nuevo se quedaba "en espera" y el cliente seguia viendo la
+        // version vieja hasta cerrar todas las pestañas o forzar la recarga. Con esto
+        // se activa al instalarse y src/utils/actualizacionApp.ts decide cuando recargar.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // Ya NO se cachean las respuestas de /api/* (era NetworkFirst con
         // fallback a una copia de hasta 5 min): en un sistema contable, que

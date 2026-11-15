@@ -6,22 +6,18 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import './index.css'
 import App from './App.tsx'
 import { queryClient } from './lib/queryClient'
+import { recargarCuandoSeaSeguro, vigilarActualizaciones } from './utils/actualizacionApp'
 
-// El script auto-inyectado de vite-plugin-pwa (registerType:'autoUpdate')
-// activa la version nueva del service worker en segundo plano, pero NO
-// recarga la pestaña — el usuario se queda viendo el bundle viejo (con bugs
-// ya corregidos en el servidor) hasta cerrar y volver a abrir la pestaña,
-// sin importar cuantas veces presione recargar. Con registro manual se
-// fuerza la recarga apenas hay una version nueva lista.
+// Actualizacion automatica: la version nueva del service worker se activa sola
+// (skipWaiting/clientsClaim en vite.config.ts), se pregunta periodicamente si
+// hay una y la pagina se recarga cuando no hay riesgo de pisar lo que el
+// usuario esta haciendo. Ver src/utils/actualizacionApp.ts.
 if ('serviceWorker' in navigator) {
-  const updateSW = registerSW({
+  registerSW({
     immediate: true,
-    // updateSW(true) espera a que el worker nuevo tome el control
-    // (controllerchange) antes de recargar — a diferencia de un
-    // window.location.reload() a ciegas, no hay ventana en la que la
-    // recarga vuelva a caer sobre el shell viejo todavia activo.
-    onNeedRefresh() {
-      updateSW(true);
+    onNeedReload: recargarCuandoSeaSeguro,
+    onRegisteredSW(_url, registro) {
+      if (registro) vigilarActualizaciones(registro);
     },
   });
 }
