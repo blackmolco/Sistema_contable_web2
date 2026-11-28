@@ -31,6 +31,9 @@ model Usuario {
   // error si igual entra por la URL (ver App.tsx). admin y supervisor
   // siempre tienen acceso, sin importar este campo.
   accesoRemuneraciones Boolean @default(true)
+  // Permiso para cargar los indicadores Previred (valen para todas las
+  // empresas). Solo lo puede dar el administrador global, que siempre lo tiene.
+  accesoIndicadores    Boolean @default(false)
 
   empresa    Empresa?          @relation(fields: [empresaId], references: [id])
   sesiones   Sesion[]

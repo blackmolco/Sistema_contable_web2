@@ -1,8 +1,8 @@
 // Indices previsionales mensuales (UF/UTM/sueldo minimo/topes/tasa SIS) que
 // Previred publica cada mes — son NACIONALES, no por empresa, asi que solo
-// el administrador global los carga (una vez, sirve para todas las
-// empresas). El resto de los roles solo puede leerlos, para poder mostrar
-// "aun no se cargan los indices de este mes" en la pantalla de liquidaciones.
+// los carga el administrador global o un usuario que el autorice (una vez,
+// sirven para todas las empresas). El resto solo puede leerlos, para poder
+// mostrar "aun no se cargan los indices de este mes" en las liquidaciones.
 const { Router } = require('express');
 const { z } = require('zod');
 const multer = require('multer');
@@ -10,11 +10,22 @@ const rateLimit = require('express-rate-limit');
 const { prisma, logger, auditLog } = require('../shared');
 const { authenticateToken } = require('../middlewares/authenticate');
 const { validate } = require('../middlewares/validate');
+const { puedeCargarIndicadores } = require('../middlewares/permisos');
 const { leerBoletinPrevired } = require('../services/indicadoresPrevired');
 
 const router = Router();
 
-const esAdmin = (req) => req.usuario.rol === 'admin' || req.usuario.rol === 'administrador';
+const SIN_PERMISO = 'No tiene permiso para cargar los índices previsionales. Pídalo al administrador.';
+
+async function exigirPermisoDeCarga(req, res, next) {
+    try {
+        if (await puedeCargarIndicadores(prisma, req.usuario)) return next();
+        res.status(403).json({ error: SIN_PERMISO });
+    } catch (err) {
+        logger.error({ err }, 'Error revisando permiso de indicadores');
+        res.status(500).json({ error: 'No se pudo revisar el permiso' });
+    }
+}
 
 const leerPdfLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 100, message: { error: 'Demasiados archivos. Intente mas tarde.' } });
 const subirPdf = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('archivo');
@@ -49,10 +60,18 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
-// Lee un boletin de Previred (PDF) y devuelve los valores SIN guardarlos: el
-// administrador los revisa y despues los guarda con POST /.
-router.post('/leer-pdf', authenticateToken, leerPdfLimiter, (req, res) => {
-    if (!esAdmin(req)) return res.status(403).json({ error: 'Solo el administrador puede cargar los índices previsionales del mes' });
+router.get('/permiso', authenticateToken, async (req, res) => {
+    try {
+        res.json({ puedeCargar: await puedeCargarIndicadores(prisma, req.usuario) });
+    } catch (err) {
+        logger.error({ err }, 'Error revisando permiso de indicadores');
+        res.status(500).json({ error: 'No se pudo revisar el permiso' });
+    }
+});
+
+// Lee un boletin de Previred (PDF) y devuelve los valores SIN guardarlos: quien
+// los carga los revisa y despues los guarda con POST /.
+router.post('/leer-pdf', authenticateToken, leerPdfLimiter, exigirPermisoDeCarga, (req, res) => {
     subirPdf(req, res, async (errorSubida) => {
         if (errorSubida) return res.status(400).json({ error: 'No se pudo recibir el archivo (máximo 5 MB, uno a la vez).' });
         try {
@@ -70,11 +89,8 @@ router.post('/leer-pdf', authenticateToken, leerPdfLimiter, (req, res) => {
     });
 });
 
-router.post('/', authenticateToken, validate(indiceSchema), async (req, res) => {
+router.post('/', authenticateToken, exigirPermisoDeCarga, validate(indiceSchema), async (req, res) => {
     try {
-        if (!esAdmin(req)) {
-            return res.status(403).json({ error: 'Solo el administrador puede cargar los índices previsionales del mes' });
-        }
         const { periodo, ...data } = req.body;
         const indice = await prisma.indicePrevisional.upsert({
             where: { periodo },

@@ -4,7 +4,7 @@ import { Card } from '../components/ui/Cards';
 import { Button, Input } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
 import { useApp } from '../context/AppContext';
-import { useAuthStore } from '../stores/authStore';
+import { usePuedeCargarIndicadores } from '../services/permisoIndicadores';
 import { apiFetch, apiFetchRaw } from '../services/httpClient';
 import { getErrorMessage } from '../services/errorHandler';
 import { formatCurrency, getNombreMes } from '../utils/calculos';
@@ -27,8 +27,7 @@ const uf = (n: number) => `$${n.toLocaleString('es-CL', { minimumFractionDigits:
 
 export default function IndicadoresPrevired() {
   const { showToast } = useApp();
-  const rol = useAuthStore(s => s.user?.rol);
-  const esAdmin = rol === 'admin' || rol === 'administrador';
+  const puedeCargar = usePuedeCargarIndicadores();
 
   const [meses, setMeses] = useState<Indicadores[] | null>(null);
   const [lecturas, setLecturas] = useState<Lectura[] | null>(null);
@@ -130,7 +129,7 @@ export default function IndicadoresPrevired() {
       type="number"
       step="any"
       min="0"
-      disabled={!esAdmin}
+      disabled={!puedeCargar}
       value={editando?.valores[ruta] ?? ''}
       onChange={e => setEditando(a => a && ({ ...a, valores: { ...a.valores, [ruta]: e.target.value } }))}
     />
@@ -148,7 +147,7 @@ export default function IndicadoresPrevired() {
             <p className="text-sm text-gray-500 dark:text-gray-400">Valores del mes con que se calculan las liquidaciones. Sirven para todas las empresas.</p>
           </div>
         </div>
-        {esAdmin && (
+        {puedeCargar && (
           <div className="flex gap-2">
             <input
               ref={inputArchivos}
@@ -166,9 +165,9 @@ export default function IndicadoresPrevired() {
         )}
       </div>
 
-      {!esAdmin && (
+      {!puedeCargar && (
         <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Puedes consultar los indicadores. Los carga el administrador del sistema, porque se aplican a todas las empresas.
+          Puedes consultar los indicadores. Los carga el administrador del sistema o un usuario autorizado, porque se aplican a todas las empresas.
         </p>
       )}
 
@@ -203,7 +202,7 @@ export default function IndicadoresPrevired() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button type="button" onClick={() => setEditando({ periodo: m.periodo, valores: aFormulario(m) })} className="text-xs font-semibold text-primary hover:underline">
-                        {esAdmin ? 'Ver / editar' : 'Ver'}
+                        {puedeCargar ? 'Ver / editar' : 'Ver'}
                       </button>
                     </td>
                   </tr>
@@ -262,8 +261,8 @@ export default function IndicadoresPrevired() {
       <Modal isOpen={!!editando} onClose={() => setEditando(null)} size="xl" closeOnBackdrop={false}
         title={editando?.periodo ? `Indicadores — ${/^\d{4}-\d{2}$/.test(editando.periodo) ? nombrePeriodo(editando.periodo) : editando.periodo}` : 'Agregar mes'}
         footer={<>
-          <Button variant="secondary" onClick={() => setEditando(null)}>{esAdmin ? 'Cancelar' : 'Cerrar'}</Button>
-          {esAdmin && <Button onClick={guardarEdicion} disabled={guardando} icon={<Save size={16} />}>{guardando ? 'Guardando...' : 'Guardar'}</Button>}
+          <Button variant="secondary" onClick={() => setEditando(null)}>{puedeCargar ? 'Cancelar' : 'Cerrar'}</Button>
+          {puedeCargar && <Button onClick={guardarEdicion} disabled={guardando} icon={<Save size={16} />}>{guardando ? 'Guardando...' : 'Guardar'}</Button>}
         </>}
       >
         {editando && (

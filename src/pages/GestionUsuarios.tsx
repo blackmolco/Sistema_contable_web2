@@ -24,6 +24,7 @@ interface Usuario {
   rol: string;
   empresaId: string | null;
   accesoRemuneraciones?: boolean;
+  accesoIndicadores?: boolean;
   activo: boolean;
   ultimoAcceso?: string;
 }
@@ -55,7 +56,7 @@ export default function GestionUsuarios() {
   const [formEmailWarning, setFormEmailWarning] = useState<string | null>(null);
 
   const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ rol: 'usuario', empresaId: '', accesoRemuneraciones: true });
+  const [editForm, setEditForm] = useState({ rol: 'usuario', empresaId: '', accesoRemuneraciones: true, accesoIndicadores: false });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editEmailWarning, setEditEmailWarning] = useState<string | null>(null);
@@ -98,7 +99,7 @@ export default function GestionUsuarios() {
 
   const iniciarEdicion = (u: Usuario) => {
     setEditandoId(u.id);
-    setEditForm({ rol: u.rol, empresaId: u.empresaId ?? '', accesoRemuneraciones: u.accesoRemuneraciones !== false });
+    setEditForm({ rol: u.rol, empresaId: u.empresaId ?? '', accesoRemuneraciones: u.accesoRemuneraciones !== false, accesoIndicadores: u.accesoIndicadores === true });
     setEditError(null);
   };
 
@@ -114,6 +115,7 @@ export default function GestionUsuarios() {
       if (editForm.rol === 'contador' || editForm.rol === 'usuario') {
         body.accesoRemuneraciones = editForm.accesoRemuneraciones;
       }
+      if (esAdminGlobal && editForm.rol !== 'admin') body.accesoIndicadores = editForm.accesoIndicadores;
       const res = await apiFetchRaw(`/api/usuarios/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
@@ -494,6 +496,20 @@ export default function GestionUsuarios() {
                             />
                             Remuneraciones
                           </label>
+                        )}
+                        {editando && esAdminGlobal && editForm.rol !== 'admin' && (
+                          <label className="flex items-center gap-1.5 mt-1.5 text-[11px] text-gray-600 whitespace-nowrap" title="Vale para todas las empresas">
+                            <input
+                              type="checkbox"
+                              checked={editForm.accesoIndicadores}
+                              onChange={e => setEditForm(f => ({ ...f, accesoIndicadores: e.target.checked }))}
+                              className="rounded border-gray-300"
+                            />
+                            Cargar indicadores Previred
+                          </label>
+                        )}
+                        {!editando && u.rol !== 'admin' && u.accesoIndicadores && (
+                          <span className="block mt-1 text-[10px] text-emerald-700">Carga indicadores</span>
                         )}
                         {!editando && (u.rol === 'contador' || u.rol === 'usuario') && u.accesoRemuneraciones === false && (
                           <span className="block mt-1 text-[10px] text-red-600">Sin Remuneraciones</span>

@@ -17,4 +17,14 @@ function exigirAccesoRemuneraciones(req, res, next) {
     next();
 }
 
-module.exports = { tieneAccesoRemuneraciones, exigirAccesoRemuneraciones };
+// Cargar indicadores Previred afecta a todas las empresas: admin global, o un
+// usuario autorizado por el. Se consulta la base en cada intento (es poco
+// frecuente) para que dar o quitar el permiso tenga efecto de inmediato.
+async function puedeCargarIndicadores(prisma, usuario) {
+    if (!usuario) return false;
+    if (esAdmin(usuario)) return true;
+    const guardado = await prisma.usuario.findUnique({ where: { id: usuario.id }, select: { activo: true, accesoIndicadores: true } });
+    return guardado?.activo === true && guardado.accesoIndicadores === true;
+}
+
+module.exports = { tieneAccesoRemuneraciones, exigirAccesoRemuneraciones, puedeCargarIndicadores };

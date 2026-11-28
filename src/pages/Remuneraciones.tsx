@@ -19,6 +19,7 @@ import { DetalleLiquidacion } from '../components/remuneraciones/DetalleLiquidac
 import { PanelContabilizar, VistaPrevia } from '../components/remuneraciones/PanelContabilizar';
 import { DatosMes, datosDelMes, errorEnDatos, mismosDatos, nombreMes, pasoActual } from '../utils/remuneraciones';
 import { saldosPorDocumento } from '../utils/auxiliarTrabajador';
+import { usePuedeCargarIndicadores } from '../services/permisoIndicadores';
 
 interface Trabajador {
   id: string;
@@ -139,6 +140,7 @@ export default function Remuneraciones() {
   // supervisor de esa misma empresa pueden editarla (igual que Usuarios,
   // Periodos y Auditoría — ver backend/routes/empresas.js).
   const puedeConfigurarMutual = esAdminGlobal || rol === 'supervisor';
+  const puedeCargarIndicadores = usePuedeCargarIndicadores();
 
   const [periodo, setPeriodo] = useState(periodoActual());
   const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
@@ -588,11 +590,11 @@ export default function Remuneraciones() {
               Indicadores Previred de {nombreMes(periodo)} cargados (UF {formatCurrency(indice.valorUf)}, mínimo {formatCurrency(indice.sueldoMinimo)})
             </>
           ) : (
-            <>Faltan los indicadores Previred de {nombreMes(periodo)}. {esAdminGlobal ? 'Impórtalos antes de calcular.' : 'Pide al administrador que los cargue antes de calcular.'}</>
+            <>Faltan los indicadores Previred de {nombreMes(periodo)}. {puedeCargarIndicadores ? 'Impórtalos antes de calcular.' : 'Pide al administrador que los cargue antes de calcular.'}</>
           )}
         </p>
         <button type="button" onClick={() => navigate('/indicadores-previred')} className="text-xs font-semibold text-primary hover:underline dark:text-blue-300">
-          {esAdminGlobal ? 'Cargar o editar indicadores' : 'Ver indicadores'}
+          {puedeCargarIndicadores ? 'Cargar o editar indicadores' : 'Ver indicadores'}
         </button>
       </div>
 

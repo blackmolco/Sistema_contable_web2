@@ -14,6 +14,8 @@ const actualizarUsuarioSchema = z.object({
     // solo tiene efecto para contador/usuario; admin y supervisor siempre
     // tienen acceso a Remuneraciones sin importar este campo.
     accesoRemuneraciones: z.boolean().optional(),
+    // Cargar indicadores Previred: solo lo da o quita el administrador global.
+    accesoIndicadores: z.boolean().optional(),
 });
 
 const cambiarPasswordAdminSchema = z.object({
@@ -50,6 +52,8 @@ function errorSiSupervisorNoPuede(req, objetivo) {
     if (!req.usuario.empresaId) return 'Su usuario no tiene una empresa asignada';
     if (objetivo.empresaId !== req.usuario.empresaId) return 'No tiene acceso a ese usuario';
     if (objetivo.rol !== 'contador' && objetivo.rol !== 'usuario') return 'No puede modificar una cuenta de administrador o supervisor';
+    // Si pudiera cambiarle la clave, tomaria un permiso que vale para todas las empresas.
+    if (objetivo.accesoIndicadores) return 'Solo el administrador puede modificar a quien carga los indicadores Previred';
     return null;
 }
 
@@ -82,6 +86,7 @@ router.get('/', authenticateToken, async (req, res) => {
                 rol: true,
                 empresaId: true,
                 accesoRemuneraciones: true,
+                accesoIndicadores: true,
                 activo: true,
                 ultimoAcceso: true,
                 fechaCreacion: true,
@@ -104,7 +109,7 @@ router.patch('/:id/activo', authenticateToken, async (req, res) => {
         if (req.params.id === req.usuario.id) {
             return res.status(400).json({ error: 'No puedes desactivarte a ti mismo' });
         }
-        const objetivo = await prisma.usuario.findUnique({ where: { id: req.params.id }, select: { empresaId: true, rol: true } });
+        const objetivo = await prisma.usuario.findUnique({ where: { id: req.params.id }, select: { empresaId: true, rol: true, accesoIndicadores: true } });
         if (!objetivo) return res.status(404).json({ error: 'Usuario no encontrado' });
         const errorSupervisor = errorSiSupervisorNoPuede(req, objetivo);
         if (errorSupervisor) return res.status(403).json({ error: errorSupervisor });
@@ -128,8 +133,11 @@ router.patch('/:id', authenticateToken, async (req, res) => {
             return res.status(403).json({ error: 'No tiene permiso para modificar usuarios' });
         }
         const datos = actualizarUsuarioSchema.parse(req.body);
-        if (datos.rol === undefined && datos.empresaId === undefined && datos.accesoRemuneraciones === undefined) {
+        if (datos.rol === undefined && datos.empresaId === undefined && datos.accesoRemuneraciones === undefined && datos.accesoIndicadores === undefined) {
             return res.status(400).json({ error: 'No hay cambios que aplicar' });
+        }
+        if (datos.accesoIndicadores !== undefined && !esAdminGlobal(req.usuario.rol)) {
+            return res.status(403).json({ error: 'Solo el administrador puede dar acceso a los indicadores Previred' });
         }
 
         const objetivo = await prisma.usuario.findUnique({ where: { id: req.params.id } });
@@ -168,16 +176,18 @@ router.patch('/:id', authenticateToken, async (req, res) => {
             data: {
                 rol: nuevoRol, empresaId: nuevaEmpresaId,
                 ...(datos.accesoRemuneraciones !== undefined ? { accesoRemuneraciones: datos.accesoRemuneraciones } : {}),
+                ...(datos.accesoIndicadores !== undefined ? { accesoIndicadores: datos.accesoIndicadores } : {}),
             },
-            select: { id: true, nombre: true, email: true, rol: true, empresaId: true, accesoRemuneraciones: true, activo: true },
+            select: { id: true, nombre: true, email: true, rol: true, empresaId: true, accesoRemuneraciones: true, accesoIndicadores: true, activo: true },
         });
-        await auditLog(req.usuario.id, 'ACTUALIZAR', 'Usuario', usuario.id, { rol: usuario.rol, empresaId: usuario.empresaId, accesoRemuneraciones: usuario.accesoRemuneraciones }, req.ip, req.headers['user-agent']);
+        await auditLog(req.usuario.id, 'ACTUALIZAR', 'Usuario', usuario.id, { rol: usuario.rol, empresaId: usuario.empresaId, accesoRemuneraciones: usuario.accesoRemuneraciones, accesoIndicadores: usuario.accesoIndicadores }, req.ip, req.headers['user-agent']);
 
         const empresa = usuario.empresaId ? await prisma.empresa.findUnique({ where: { id: usuario.empresaId } }) : null;
         const empresaTexto = usuario.rol === 'admin' ? 'todas las empresas' : (empresa ? empresa.razonSocial : 'sin empresa asignada');
         const correo = await notificarUsuario(usuario, 'Se actualizó tu acceso',
             `Hola ${usuario.nombre},\n\nUn administrador actualizó tu acceso al sistema contable:\n` +
-            `- Rol: ${ROL_LABEL[usuario.rol] || usuario.rol}\n- Empresa: ${empresaTexto}\n\n` +
+            `- Rol: ${ROL_LABEL[usuario.rol] || usuario.rol}\n- Empresa: ${empresaTexto}\n` +
+            (usuario.accesoIndicadores ? '- Puede cargar los indicadores Previred\n' : '') + '\n' +
             `Si no esperabas este cambio, contacta a tu administrador.`
         ).catch(err => { logger.error({ err }, 'Error notificando cambio de acceso'); return { sent: false, reason: err.message }; });
 
