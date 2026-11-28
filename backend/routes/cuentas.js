@@ -27,7 +27,7 @@ const cuentaSchema = z.object({
     refSII: z.string().max(50).optional().nullable(),
     permiteMovimiento: z.boolean().default(true),
     requiereAuxiliar: z.boolean().default(false),
-    tipoAuxiliar: z.enum(['cliente', 'proveedor', 'honorario']).optional().nullable(),
+    tipoAuxiliar: z.enum(['cliente', 'proveedor', 'honorario', 'trabajador']).optional().nullable(),
     empresaId: z.string().min(1).optional().nullable(),
 });
 

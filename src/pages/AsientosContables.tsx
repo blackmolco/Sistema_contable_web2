@@ -10,6 +10,9 @@ import { formatCurrency, formatDate, generateId } from '../utils/calculos';
 import { anioMesDe } from '../utils/periodo';
 import { AsientoContableSchema, formatZodErrors } from '../utils/schemas';
 import { corregirAsiento, reversarAsiento, updateAsientoEstado } from '../services/apiSync';
+import { apiFetch } from '../services/httpClient';
+import { useAppStore } from '../stores/appStore';
+import { documentoDelMes, etiquetasDeSueldo, saldosPorDocumento,trabajadoresAuxiliares, TrabajadorAuxiliar } from '../utils/auxiliarTrabajador';
 
 export default function AsientosContables() {
   const { state, dispatch, showToast } = useApp();
@@ -108,6 +111,29 @@ export default function AsientosContables() {
   ];
 
   const cuentaNuevaLinea = state.cuentas.find((c) => c.id === nuevaLinea.cuentaId);
+  const esCuentaTrabajador = cuentaNuevaLinea?.tipoAuxiliar === 'trabajador';
+
+  // Los trabajadores no son entidades: se toman de los comprobantes y, si el
+  // usuario tiene acceso a Remuneraciones, tambien de la nomina.
+  const empresaId = useAppStore((s) => s.empresaActiva?.id ?? null);
+  const [nomina, setNomina] = useState<TrabajadorAuxiliar[]>([]);
+  useEffect(() => {
+    setNomina([]);
+    if (!empresaId || !esCuentaTrabajador) return;
+    let cancelado = false;
+    type Fila = { rut: string; nombres: string; apellidos: string };
+    apiFetch<Fila[] | { data: Fila[] }>(`/api/trabajadores?empresaId=${encodeURIComponent(empresaId)}&limit=500`)
+      .then((r) => {
+        if (!cancelado) setNomina((Array.isArray(r) ? r : r.data).map((t) => ({ rut: t.rut, nombre: `${t.nombres} ${t.apellidos}` })));
+      })
+      .catch(() => { /* sin acceso a Remuneraciones: bastan los comprobantes */ });
+    return () => { cancelado = true; };
+  }, [empresaId, esCuentaTrabajador]);
+
+  const trabajadores = useMemo(
+    () => (esCuentaTrabajador ? trabajadoresAuxiliares(state.asientos ?? [], state.cuentas, nomina) : []),
+    [esCuentaTrabajador, state.asientos, state.cuentas, nomina],
+  );
 
   // Entidades que calzan con el tipo de auxiliar de la cuenta elegida
   // (Clientes -> tipo cliente, Proveedores -> proveedor, Honorarios -> honorario).
@@ -118,9 +144,12 @@ export default function AsientosContables() {
     );
   }, [state.entidades, cuentaNuevaLinea?.tipoAuxiliar]);
 
+  // En cuentas de trabajador el valor de cada opcion es el RUT.
   const entidadesOptions = [
     { value: '', label: 'Buscar por RUT o nombre...' },
-    ...entidadesParaAuxiliar.map((e) => ({ value: e.id, label: `${e.rut} — ${e.razonSocial}` })),
+    ...(esCuentaTrabajador
+      ? trabajadores.map((t) => ({ value: t.rut, label: `${t.rut} — ${t.nombre}` }))
+      : entidadesParaAuxiliar.map((e) => ({ value: e.id, label: `${e.rut} — ${e.razonSocial}` }))),
   ];
 
   // Etiqueta legible por documentoId (factura/boleta/honorario), para mostrar
@@ -133,38 +162,33 @@ export default function AsientosContables() {
     (state.honorarios ?? []).forEach((h) => {
       mapa.set(h.id, { label: `Honorarios ${h.periodo}`, total: h.montoLiquido });
     });
+    etiquetasDeSueldo(state.asientos ?? []).forEach((label, id) => mapa.set(id, { label, total: 0 }));
     return mapa;
-  }, [state.documentos, state.honorarios]);
+  }, [state.documentos, state.honorarios, state.asientos]);
 
-  // Saldo pendiente por (rutAuxiliar, documentoId): recorre TODAS las líneas
-  // que ya tocaron una cuenta de control, sin importar el año — la factura
-  // pudo emitirse en un período y el pago llegar en otro. deudora acumula
-  // debe-haber, acreedora al revés (mismo criterio que Balance 8 Columnas).
-  const saldosPorDocumento = useMemo(() => {
-    const mapa = new Map<string, number>();
-    (state.asientos ?? []).forEach((asiento) => {
-      asiento.detalles.forEach((d) => {
-        if (!d.rutAuxiliar || !d.documentoId) return;
-        const cuentaDet = state.cuentas.find((c) => c.id === d.cuentaId);
-        const signo = (cuentaDet?.naturaleza ?? 'deudora') === 'deudora' ? 1 : -1;
-        const key = `${d.rutAuxiliar}|${d.documentoId}`;
-        mapa.set(key, (mapa.get(key) ?? 0) + (d.debe - d.haber) * signo);
-      });
-    });
-    return mapa;
-  }, [state.asientos, state.cuentas]);
+  // Saldo pendiente por (rutAuxiliar, documentoId): recorre las líneas vigentes
+  // de todos los años (la factura o el sueldo pudo registrarse en un período y
+  // el pago llegar en otro). En cuentas de trabajador se mira solo la elegida,
+  // porque el sueldo por pagar y los anticipos son obligaciones distintas.
+  const saldosPendientes = useMemo(
+    () => saldosPorDocumento(state.asientos ?? [], state.cuentas, esCuentaTrabajador ? nuevaLinea.cuentaId : undefined),
+    [state.asientos, state.cuentas, esCuentaTrabajador, nuevaLinea.cuentaId],
+  );
 
-  const documentosPendientesDelRut = useMemo(() => {
-    if (!nuevaLinea.rutAuxiliar) return [];
+  const pendientesDe = (rut: string) => {
+    if (!rut) return [];
     const resultado: { documentoId: string; label: string; saldo: number }[] = [];
-    saldosPorDocumento.forEach((saldo, key) => {
-      const [rut, documentoId] = key.split('|');
-      if (rut !== nuevaLinea.rutAuxiliar || Math.abs(saldo) < 1) return;
+    saldosPendientes.forEach((saldo, key) => {
+      const [rutDoc, documentoId] = key.split('|');
+      if (rutDoc !== rut || Math.abs(saldo) < 1) return;
       const info = etiquetaPorDocumentoId.get(documentoId);
       resultado.push({ documentoId, label: info?.label ?? documentoId, saldo });
     });
-    return resultado;
-  }, [nuevaLinea.rutAuxiliar, saldosPorDocumento, etiquetaPorDocumentoId]);
+    return esCuentaTrabajador ? resultado.sort((a, b) => a.label.localeCompare(b.label)) : resultado;
+  };
+  const documentosPendientesDelRut = pendientesDe(nuevaLinea.rutAuxiliar);
+  const faltaSueldoDelMes = esCuentaTrabajador && !!nuevaLinea.rutAuxiliar && !nuevaLinea.documentoId
+    && !documentoDelMes(documentosPendientesDelRut, formData.fecha);
 
   const documentosPendientesOptions = [
     { value: '', label: documentosPendientesDelRut.length === 0 ? 'Sin documentos pendientes' : 'Seleccionar documento...' },
@@ -174,32 +198,45 @@ export default function AsientosContables() {
   const seleccionarEntidadAuxiliar = (entidadId: string) => {
     setEntidadElegidaId(entidadId);
     const entidad = entidadesParaAuxiliar.find((e) => e.id === entidadId);
-    setNuevaLinea((prev) => ({
-      ...prev,
-      rutAuxiliar: entidad?.rut ?? '',
-      nombreAuxiliar: entidad?.razonSocial ?? '',
-      documentoId: '',
-    }));
+    const trabajador = trabajadores.find((t) => t.rut === entidadId);
+    const rutAuxiliar = trabajador?.rut ?? entidad?.rut ?? '';
+    const nombreAuxiliar = trabajador?.nombre ?? entidad?.razonSocial ?? '';
+    setNuevaLinea((prev) => {
+      const linea = { ...prev, rutAuxiliar, nombreAuxiliar };
+      return esCuentaTrabajador ? proponerMes(linea, formData.fecha) : { ...linea, documentoId: '' };
+    });
+  };
+
+  // Linea con el documento elegido y su saldo en el lado que lo cierra.
+  const conDocumento = (linea: typeof nuevaLinea, doc: { documentoId: string; saldo: number }) => {
+    const monto = Math.abs(doc.saldo);
+    // saldo>0 = pendiente en el sentido normal de la cuenta (deudora sigue
+    // debiendo / acreedora sigue debiendose). Para cerrarlo hay que ir al
+    // lado contrario al que la aumenta segun su naturaleza — invertido si
+    // el saldo es negativo (sobrepago o nota de credito que dejo a favor).
+    const esAcreedora = cuentaNuevaLinea?.naturaleza === 'acreedora';
+    const enDebe = (doc.saldo > 0) === esAcreedora;
+    return { ...linea, documentoId: doc.documentoId, debe: enDebe ? monto : 0, haber: enDebe ? 0 : monto };
+  };
+
+  // En cuentas de trabajador se propone solo el mes del comprobante, nunca el
+  // acumulado. Sin pendiente ese mes se quita el monto que venia de otro mes.
+  const proponerMes = (linea: typeof nuevaLinea, fecha: string) => {
+    const doc = documentoDelMes(pendientesDe(linea.rutAuxiliar), fecha);
+    if (doc) return conDocumento(linea, doc);
+    return linea.documentoId ? { ...linea, documentoId: '', debe: 0, haber: 0 } : linea;
+  };
+
+  const cambiarFecha = (fecha: string) => {
+    setFormData({ ...formData, fecha });
+    if (esCuentaTrabajador && nuevaLinea.rutAuxiliar && indiceLineaEditando === null) {
+      setNuevaLinea((prev) => proponerMes(prev, fecha));
+    }
   };
 
   const seleccionarDocumentoAuxiliar = (documentoId: string) => {
     const doc = documentosPendientesDelRut.find((d) => d.documentoId === documentoId);
-    setNuevaLinea((prev) => {
-      if (!doc) return { ...prev, documentoId: '' };
-      const monto = Math.abs(doc.saldo);
-      // saldo>0 = pendiente en el sentido normal de la cuenta (deudora sigue
-      // debiendo / acreedora sigue debiendose). Para cerrarlo hay que ir al
-      // lado contrario al que la aumenta segun su naturaleza — invertido si
-      // el saldo es negativo (sobrepago o nota de credito que dejo a favor).
-      const esAcreedora = cuentaNuevaLinea?.naturaleza === 'acreedora';
-      const enDebe = (doc.saldo > 0) === esAcreedora;
-      return {
-        ...prev,
-        documentoId: doc.documentoId,
-        debe: enDebe ? monto : 0,
-        haber: enDebe ? 0 : monto,
-      };
-    });
+    setNuevaLinea((prev) => (doc ? conDocumento(prev, doc) : { ...prev, documentoId: '' }));
   };
 
   const abrirModalNuevo = () => {
@@ -248,7 +285,7 @@ export default function AsientosContables() {
     if (!cuenta) return;
 
     if (cuenta.requiereAuxiliar && !nuevaLinea.rutAuxiliar) {
-      showToast('error', 'Error', `Seleccione el ${cuenta.tipoAuxiliar === 'proveedor' ? 'proveedor' : cuenta.tipoAuxiliar === 'honorario' ? 'prestador' : 'cliente'} de esta línea`);
+      showToast('error', 'Error', `Seleccione el ${cuenta.tipoAuxiliar === 'proveedor' ? 'proveedor' : cuenta.tipoAuxiliar === 'honorario' ? 'prestador' : cuenta.tipoAuxiliar === 'trabajador' ? 'trabajador' : 'cliente'} de esta línea`);
       return;
     }
 
@@ -288,7 +325,8 @@ export default function AsientosContables() {
       nombreAuxiliar: detalle.nombreAuxiliar ?? '',
       documentoId: detalle.documentoId ?? '',
     });
-    setEntidadElegidaId(entidad?.id ?? '');
+    const deTrabajador = state.cuentas.find((c) => c.id === detalle.cuentaId)?.tipoAuxiliar === 'trabajador';
+    setEntidadElegidaId((deTrabajador ? detalle.rutAuxiliar : entidad?.id) ?? '');
     setIndiceLineaEditando(index);
   };
 
@@ -713,7 +751,7 @@ export default function AsientosContables() {
               label="Fecha"
               type="date"
               value={formData.fecha}
-              onChange={(e) => setFormData({ ...formData, fecha: e.target.value })}
+              onChange={(e) => cambiarFecha(e.target.value)}
             />
             <Input
               label="Número"
@@ -845,7 +883,7 @@ export default function AsientosContables() {
                 />
               </div>
 
-              {/* Cuentas de control (Clientes/Proveedores/Honorarios): piden
+              {/* Cuentas de control (Clientes/Proveedores/Honorarios/Trabajadores): piden
                   RUT y, si tiene documentos pendientes, cuál se está
                   pagando/cobrando — eso alimenta la cuenta corriente. */}
               {cuentaNuevaLinea?.requiereAuxiliar && (
@@ -862,6 +900,11 @@ export default function AsientosContables() {
                     options={documentosPendientesOptions}
                     placeholder="Documento (opcional)..."
                   />
+                  {faltaSueldoDelMes && (
+                    <p role="status" className="col-span-2 text-xs text-amber-700 dark:text-amber-400">
+                      No hay saldo pendiente del mes del comprobante ({formData.fecha.slice(0, 7)}). Si corresponde a otro mes, elígelo en Documento.
+                    </p>
+                  )}
                 </div>
               )}
               <div className="mt-2 flex justify-end">
