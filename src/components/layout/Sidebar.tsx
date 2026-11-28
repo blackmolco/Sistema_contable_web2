@@ -34,6 +34,7 @@ import {
   Scale,
   History,
   Users,
+  Percent,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useTheme, PRESETS, CATEGORY_COLORS } from '../../context/ThemeContext';
@@ -88,6 +89,7 @@ const menuCategories = [
     title: 'Remuneraciones',
     items: [
       { path: '/remuneraciones', icon: Wallet, label: 'Liquidaciones' },
+      { path: '/indicadores-previred', icon: Percent, label: 'Indicadores Previred' },
     ]
   },
   {

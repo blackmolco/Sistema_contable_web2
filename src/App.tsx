@@ -54,19 +54,20 @@ const Tesoreria = lazy(() => import('./pages/Tesoreria'));
 const AnalisisFinanciero = lazy(() => import('./pages/AnalisisFinanciero'));
 const ActivoFijo = lazy(() => import('./pages/ActivoFijo'));
 const Remuneraciones = lazy(() => import('./pages/Remuneraciones'));
+const IndicadoresPrevired = lazy(() => import('./pages/IndicadoresPrevired'));
 
 // Bloquea la entrada a Remuneraciones por URL directa cuando el usuario
 // tiene el permiso puntual en false — el menu ya lo oculta (Sidebar.tsx),
 // esto cubre a quien igual escribe/guarda la URL. admin y supervisor nunca
 // se ven afectados, igual que en el backend (middlewares/permisos.js).
-function RutaRemuneraciones() {
+function RutaRemuneraciones({ children }: { children?: React.ReactNode }) {
   const rol = useAuthStore(s => s.user?.rol);
   const esAdminOSupervisor = rol === 'admin' || rol === 'administrador' || rol === 'supervisor';
   const accesoRemuneraciones = useAuthStore(s => s.user?.accesoRemuneraciones);
   if (!esAdminOSupervisor && accesoRemuneraciones === false) {
     return <AccesoDenegado modulo="Remuneraciones" />;
   }
-  return <Remuneraciones />;
+  return <>{children ?? <Remuneraciones />}</>;
 }
 const Inventario = lazy(() => import('./pages/Inventario'));
 const Configuracion = lazy(() => import('./pages/Configuracion'));
@@ -297,6 +298,7 @@ function AppContent() {
               <Route path="/inventario" element={<ErrorBoundary moduleName="Inventario"><Inventario /></ErrorBoundary>} />
               <Route path="/activo-fijo" element={<ErrorBoundary moduleName="Activo Fijo"><ActivoFijo /></ErrorBoundary>} />
               <Route path="/remuneraciones" element={<ErrorBoundary moduleName="Remuneraciones"><RutaRemuneraciones /></ErrorBoundary>} />
+              <Route path="/indicadores-previred" element={<ErrorBoundary moduleName="Indicadores Previred"><RutaRemuneraciones><IndicadoresPrevired /></RutaRemuneraciones></ErrorBoundary>} />
               <Route path="/herramientas/sii" element={<ErrorBoundary moduleName="Herramientas SII"><TablasSII /></ErrorBoundary>} />
               <Route path="/balance-8-columnas" element={<ErrorBoundary moduleName="Balance 8 Columnas"><BalanceOchoColumnas /></ErrorBoundary>} />
               <Route path="/libro-mayor" element={<ErrorBoundary moduleName="Libro Mayor"><MayorContable /></ErrorBoundary>} />

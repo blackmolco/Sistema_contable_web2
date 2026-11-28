@@ -5,11 +5,19 @@
 // "aun no se cargan los indices de este mes" en la pantalla de liquidaciones.
 const { Router } = require('express');
 const { z } = require('zod');
+const multer = require('multer');
+const rateLimit = require('express-rate-limit');
 const { prisma, logger, auditLog } = require('../shared');
 const { authenticateToken } = require('../middlewares/authenticate');
 const { validate } = require('../middlewares/validate');
+const { leerBoletinPrevired } = require('../services/indicadoresPrevired');
 
 const router = Router();
+
+const esAdmin = (req) => req.usuario.rol === 'admin' || req.usuario.rol === 'administrador';
+
+const leerPdfLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 100, message: { error: 'Demasiados archivos. Intente mas tarde.' } });
+const subirPdf = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('archivo');
 
 const indiceSchema = z.object({
     periodo: z.string().regex(/^\d{4}-\d{2}$/),
@@ -22,6 +30,8 @@ const indiceSchema = z.object({
     valorTramoA: z.number().min(0).default(0),
     valorTramoB: z.number().min(0).default(0),
     valorTramoC: z.number().min(0).default(0),
+    // Sin valor por defecto: si no viene, se conserva el detalle guardado.
+    detalle: z.record(z.any()).optional(),
 });
 
 router.get('/', authenticateToken, async (req, res) => {
@@ -39,9 +49,30 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
+// Lee un boletin de Previred (PDF) y devuelve los valores SIN guardarlos: el
+// administrador los revisa y despues los guarda con POST /.
+router.post('/leer-pdf', authenticateToken, leerPdfLimiter, (req, res) => {
+    if (!esAdmin(req)) return res.status(403).json({ error: 'Solo el administrador puede cargar los índices previsionales del mes' });
+    subirPdf(req, res, async (errorSubida) => {
+        if (errorSubida) return res.status(400).json({ error: 'No se pudo recibir el archivo (máximo 5 MB, uno a la vez).' });
+        try {
+            if (!req.file || !req.file.buffer.subarray(0, 5).toString().startsWith('%PDF')) {
+                return res.status(400).json({ error: 'Adjunta el boletín de Previred en formato PDF.' });
+            }
+            const leido = await leerBoletinPrevired(req.file.buffer);
+            const actual = await prisma.indicePrevisional.findUnique({ where: { periodo: leido.periodo } });
+            res.json({ ...leido, actual: actual || null });
+        } catch (err) {
+            if (err.status) return res.status(err.status).json({ error: err.message });
+            logger.error({ err }, 'Error leyendo boletin de Previred');
+            res.status(500).json({ error: 'Error al leer el PDF' });
+        }
+    });
+});
+
 router.post('/', authenticateToken, validate(indiceSchema), async (req, res) => {
     try {
-        if (req.usuario.rol !== 'admin' && req.usuario.rol !== 'administrador') {
+        if (!esAdmin(req)) {
             return res.status(403).json({ error: 'Solo el administrador puede cargar los índices previsionales del mes' });
         }
         const { periodo, ...data } = req.body;

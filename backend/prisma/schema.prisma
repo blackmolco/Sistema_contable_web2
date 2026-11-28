@@ -320,6 +320,10 @@ model IndicePrevisional {
   valorTramoA    Float    @default(0)
   valorTramoB    Float    @default(0)
   valorTramoC    Float    @default(0)
+  // Resto del boletin de Previred (tasas por AFP, AFC, Seguro Social, topes y
+  // rentas minimas, APV, trabajos pesados, tramos de asignacion familiar).
+  // Ver services/indicadoresPrevired.js.
+  detalle        Json     @default("{}")
   actualizadoEn  DateTime @default(now())
   actualizadoPor String   @default("manual")
 }

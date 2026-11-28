@@ -82,6 +82,15 @@ function round(n) {
     return Math.round(n);
 }
 
+// "AFP Hábitat" -> "habitat": clave usada en indices.detalle.afp.
+function claveAfp(nombre) {
+    return String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/afp/g, '').replace(/[^a-z]/g, '');
+}
+
+// Tasas del boletin de Previred del mes (en porcentaje). Devuelve null si el mes
+// no las tiene cargadas: en ese caso el motor usa los valores de siempre.
+const pct = (valor) => (typeof valor === 'number' && Number.isFinite(valor) ? valor / 100 : null);
+
 /**
  * Calcula una liquidacion de sueldo completa (trabajador + costo empresa).
  * @param {object} trabajador - fila de la tabla Trabajador
@@ -152,7 +161,11 @@ function calcularLiquidacion(trabajador, entrada, indices, periodo, opciones = {
     // Tabla N5 Previred: '2' (pensionado y no cotiza) y '8' (exento) no
     // descuentan AFP. '0'/'1'/'3' si.
     const noCotizaAfp = trabajador.tipoTrabajadorPrevired === '2' || trabajador.tipoTrabajadorPrevired === '8';
-    const descuentoAfp = noCotizaAfp ? 0 : baseAfpSalud * Number(trabajador.tasaAfp);
+    // La tasa oficial del mes manda; la de la ficha del trabajador queda de respaldo.
+    const detalle = indices.detalle || {};
+    const afpDelMes = detalle.afp?.[claveAfp(trabajador.afp)];
+    const tasaAfp = pct(afpDelMes?.trabajador) ?? Number(trabajador.tasaAfp);
+    const descuentoAfp = noCotizaAfp ? 0 : baseAfpSalud * tasaAfp;
 
     let descuentoSalud;
     if (!trabajador.isapre) {
@@ -172,7 +185,9 @@ function calcularLiquidacion(trabajador, entrada, indices, periodo, opciones = {
     // exentos de AFC.
     const esPensionado = trabajador.tipoTrabajadorPrevired === '1' || trabajador.tipoTrabajadorPrevired === '2';
     const tipoContrato = entrada.tipoContrato || trabajador.tipoContrato || 'indefinido';
-    const descuentoCesantia = (!esPensionado && tipoContrato === 'indefinido') ? baseCesantia * 0.006 : 0;
+    const afcIndefinido = { trabajador: pct(detalle.afc?.indefinido?.trabajador) ?? 0.006, empleador: pct(detalle.afc?.indefinido?.empleador) ?? 0.024 };
+    const afcPlazoFijo = pct(detalle.afc?.plazoFijo?.empleador) ?? 0.03;
+    const descuentoCesantia = (!esPensionado && tipoContrato === 'indefinido') ? baseCesantia * afcIndefinido.trabajador : 0;
 
     const totalPrevisional = descuentoAfp + descuentoSalud + descuentoCesantia;
 
@@ -193,8 +208,13 @@ function calcularLiquidacion(trabajador, entrada, indices, periodo, opciones = {
     // cotizacion) — igual que el descuento de AFP mismo, no aplican si
     // noCotizaAfp (pensionado tipo '2'/'8', ver arriba).
     const tramoReforma = getTramoReformaPrevisional(periodo);
-    const aporteReformaCuentaIndividual = !noCotizaAfp && tramoReforma ? baseAfpSalud * tramoReforma.cuentaIndividualPct : 0;
-    const aporteReformaSegundoComponente = !noCotizaAfp && tramoReforma ? baseAfpSalud * tramoReforma.segundoComponentePct : 0;
+    const cuentaIndividualPct = pct(afpDelMes?.empleador) ?? tramoReforma?.cuentaIndividualPct ?? 0;
+    const seguroSocial = detalle.seguroSocial;
+    const segundoComponentePct = pct(seguroSocial?.expectativaVida) != null
+        ? pct(seguroSocial.expectativaVida) + (pct(seguroSocial.rentabilidadProtegida) ?? 0)
+        : tramoReforma?.segundoComponentePct ?? 0;
+    const aporteReformaCuentaIndividual = !noCotizaAfp && tramoReforma ? baseAfpSalud * cuentaIndividualPct : 0;
+    const aporteReformaSegundoComponente = !noCotizaAfp && tramoReforma ? baseAfpSalud * segundoComponentePct : 0;
     const aporteReformaPrevisional = aporteReformaCuentaIndividual + aporteReformaSegundoComponente;
     const sisIncluidoEnTramo = tramoReforma && tramoReforma.sisPct != null;
     const aporteSis = noCotizaAfp ? 0 : (sisIncluidoEnTramo ? baseAfpSalud * tramoReforma.sisPct : baseAfpSalud * tasaSis);
@@ -203,7 +223,7 @@ function calcularLiquidacion(trabajador, entrada, indices, periodo, opciones = {
     // rubro/siniestralidad, propia de cada Mutual — ver Empresa.mutualTasaPct).
     const mutualTasaPct = opciones.mutualTasaPct ?? 0.90;
     const aporteMutual = totalImponible * (mutualTasaPct / 100);
-    const aporteAfcEmpresa = esPensionado ? 0 : (tipoContrato === 'indefinido' ? baseCesantia * 0.024 : baseCesantia * 0.03);
+    const aporteAfcEmpresa = esPensionado ? 0 : baseCesantia * (tipoContrato === 'indefinido' ? afcIndefinido.empleador : afcPlazoFijo);
 
     const totalAportesPatronales = aporteSis + aporteReformaPrevisional + aporteMutual + aporteAfcEmpresa;
     const costoTotalEmpresa = totalHaberes + totalAportesPatronales;

@@ -10,7 +10,8 @@ import { useAppStore } from '../stores/appStore';
 import { useAuthStore } from '../stores/authStore';
 import { apiFetch, apiFetchRaw } from '../services/httpClient';
 import { getErrorMessage } from '../services/errorHandler';
-import { AFP_DATA, UF_2026_MAYO_REFERENCIAL, UTM_2026_MAYO, SUELDO_MINIMO, ASIGNACION_FAMILIAR, COTIZACIONES } from '../data/normativa';
+import { AFP_DATA } from '../data/normativa';
+import { useNavigate } from 'react-router-dom';
 import { generarPDFLiquidacionRemuneraciones } from '../services/reportesPdf';
 
 interface Trabajador {
@@ -110,12 +111,6 @@ const initialTrabajadorForm = {
   tipoTrabajadorPrevired: '0',
 };
 
-const initialIndicesForm = {
-  valorUf: UF_2026_MAYO_REFERENCIAL, valorUtm: UTM_2026_MAYO, sueldoMinimo: SUELDO_MINIMO.GENERAL,
-  topeAfpSaludUf: 90, topeCesantiaUf: 135.2, tasaSis: COTIZACIONES.SIS_EMPLEADOR / 100,
-  valorTramoA: ASIGNACION_FAMILIAR.TRAMO_A.monto, valorTramoB: ASIGNACION_FAMILIAR.TRAMO_B.monto, valorTramoC: ASIGNACION_FAMILIAR.TRAMO_C.monto,
-};
-
 const initialEntradaForm = { diasTrabajados: 30, bonos: 0, aguinaldo: 0, horasExtra: 0, anticipos: 0, prestamos: 0 };
 
 const MUTUALES = ['ACHS', 'Mutual de Seguridad CChC', 'IST', 'ISL (Estado)', 'Otra'];
@@ -123,6 +118,7 @@ const initialMutualForm = { mutualNombre: MUTUALES[0], mutualTasaPct: 0.90 };
 
 export default function Remuneraciones() {
   const { showToast } = useApp();
+  const navigate = useNavigate();
   const confirmDialog = useConfirm();
   const empresaId = useAppStore(s => s.empresaActiva?.id ?? null);
   const rol = useAuthStore(s => s.user?.rol);
@@ -144,10 +140,6 @@ export default function Remuneraciones() {
   const [editandoTrabajadorId, setEditandoTrabajadorId] = useState<string | null>(null);
   const [cambiandoEstadoId, setCambiandoEstadoId] = useState<string | null>(null);
   const [eliminandoId, setEliminandoId] = useState<string | null>(null);
-
-  const [mostrarFormIndices, setMostrarFormIndices] = useState(false);
-  const [formIndices, setFormIndices] = useState(initialIndicesForm);
-  const [guardandoIndices, setGuardandoIndices] = useState(false);
 
   const [mutual, setMutual] = useState<EmpresaInfo | null>(null);
   const [mostrarFormMutual, setMostrarFormMutual] = useState(false);
@@ -334,22 +326,6 @@ export default function Remuneraciones() {
     }
   };
 
-  const guardarIndices = async () => {
-    setGuardandoIndices(true);
-    try {
-      const res = await apiFetchRaw('/api/indices-previsionales', { method: 'POST', body: JSON.stringify({ periodo, ...formIndices }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-      setIndice(data);
-      setMostrarFormIndices(false);
-      showToast('success', 'Índices cargados', `Índices previsionales de ${periodo} guardados.`);
-    } catch (err) {
-      showToast('error', 'Error al guardar', getErrorMessage(err));
-    } finally {
-      setGuardandoIndices(false);
-    }
-  };
-
   const guardarMutual = async () => {
     if (!empresaId) return;
     setGuardandoMutual(true);
@@ -520,11 +496,9 @@ export default function Remuneraciones() {
             <Landmark size={18} className="text-gray-500" />
             <h3 className="font-semibold text-gray-800">Índices previsionales — {periodo}</h3>
           </div>
-          {esAdminGlobal && (
-            <button onClick={() => { setFormIndices(indice ? { ...indice } : initialIndicesForm); setMostrarFormIndices(true); }} className="text-xs text-primary hover:underline">
-              {indice ? 'Editar' : 'Cargar índices de este mes'}
-            </button>
-          )}
+          <button type="button" onClick={() => navigate('/indicadores-previred')} className="text-xs font-semibold text-primary hover:underline">
+            {esAdminGlobal ? 'Cargar / editar indicadores' : 'Ver indicadores'}
+          </button>
         </div>
         {indice === undefined ? (
           <p className="text-sm text-gray-400">Cargando...</p>
@@ -539,7 +513,7 @@ export default function Remuneraciones() {
         ) : (
           <p className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             Aún no se cargan los índices previsionales de {periodo}
-            {esAdminGlobal ? ' — cárgalos con el botón de arriba antes de calcular liquidaciones.' : '. Pide a tu administrador que los cargue antes de calcular liquidaciones.'}
+            {esAdminGlobal ? ' — impórtalos en Indicadores Previred antes de calcular liquidaciones.' : '. Pide a tu administrador que los cargue antes de calcular liquidaciones.'}
           </p>
         )}
       </Card>
@@ -875,27 +849,6 @@ export default function Remuneraciones() {
             </select>
           </div>
         </div>
-      </Modal>
-
-      {/* Modal: índices previsionales */}
-      <Modal isOpen={mostrarFormIndices} onClose={() => setMostrarFormIndices(false)} title={`Índices previsionales — ${periodo}`} size="md" closeOnBackdrop={false}
-        footer={<>
-          <Button variant="secondary" onClick={() => setMostrarFormIndices(false)}>Cancelar</Button>
-          <Button onClick={guardarIndices} disabled={guardandoIndices} icon={<Save size={16} />}>{guardandoIndices ? 'Guardando...' : 'Guardar'}</Button>
-        </>}
-      >
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Valor UF" type="number" step="0.01" value={formIndices.valorUf} onChange={e => setFormIndices(f => ({ ...f, valorUf: Number(e.target.value) }))} />
-          <Input label="Valor UTM" type="number" value={formIndices.valorUtm} onChange={e => setFormIndices(f => ({ ...f, valorUtm: Number(e.target.value) }))} />
-          <Input label="Sueldo Mínimo" type="number" value={formIndices.sueldoMinimo} onChange={e => setFormIndices(f => ({ ...f, sueldoMinimo: Number(e.target.value) }))} />
-          <Input label="Tasa SIS (ej: 0.0162 = 1.62%)" type="number" step="0.0001" value={formIndices.tasaSis} onChange={e => setFormIndices(f => ({ ...f, tasaSis: Number(e.target.value) }))} />
-          <Input label="Tope AFP/Salud (UF)" type="number" step="0.1" value={formIndices.topeAfpSaludUf} onChange={e => setFormIndices(f => ({ ...f, topeAfpSaludUf: Number(e.target.value) }))} />
-          <Input label="Tope Cesantía (UF)" type="number" step="0.1" value={formIndices.topeCesantiaUf} onChange={e => setFormIndices(f => ({ ...f, topeCesantiaUf: Number(e.target.value) }))} />
-          <Input label="Asignación Familiar Tramo A" type="number" value={formIndices.valorTramoA} onChange={e => setFormIndices(f => ({ ...f, valorTramoA: Number(e.target.value) }))} />
-          <Input label="Asignación Familiar Tramo B" type="number" value={formIndices.valorTramoB} onChange={e => setFormIndices(f => ({ ...f, valorTramoB: Number(e.target.value) }))} />
-          <Input label="Asignación Familiar Tramo C" type="number" value={formIndices.valorTramoC} onChange={e => setFormIndices(f => ({ ...f, valorTramoC: Number(e.target.value) }))} />
-        </div>
-        <p className="text-[11px] text-gray-400 mt-3">Valores precargados con la referencia más reciente conocida — confírmalos con el boletín de Previred del mes antes de guardar.</p>
       </Modal>
 
       {/* Modal: Mutual de Seguridad */}
