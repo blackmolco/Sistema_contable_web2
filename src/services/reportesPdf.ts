@@ -9,6 +9,7 @@ import { formatCurrency, formatRUT, numeroALetras, formatDate } from '../utils/c
 import { UF_2026_MAYO_REFERENCIAL, UTM_2026_MAYO, TOPES_LEGALES, getHorasSemanalesPorPeriodo } from '../data/normativa';
 import { PreviRedService } from './PreviRedService';
 import { getBrandRgb } from '../utils/brandColor';
+import { otrosImponibles } from '../utils/remuneraciones';
 
 function obtenerEmpresaConfig(config?: ConfiguracionEmpresa) {
   // 1. Preferir config explícito (viene de AppContext — es la fuente de verdad)
@@ -351,7 +352,7 @@ export function generarPDFLiquidacionRemuneraciones(
     colacion: number; movilizacion: number; asignacionFamiliar: number;
     totalImponible: number; totalHaberes?: number;
     descuentoAFP: number; descuentoSalud: number; descuentoAFC: number; descuentoImpuesto: number;
-    anticipos: number; prestamos: number; totalDescuentos: number; sueldoLiquido: number; diasTrabajados?: number;
+    anticipos: number; prestamos: number; totalDescuentos: number; sueldoLiquido: number; diasTrabajados: number;
   },
   periodo: string, // 'YYYY-MM'
   empresa: { razonSocial: string; rut: string } | null | undefined,
@@ -367,7 +368,9 @@ export function generarPDFLiquidacionRemuneraciones(
     fechaIngreso: formatDate(trabajador.fechaIngreso),
     sueldoBase: liquidacion.sueldoBase, horasExtras: liquidacion.horasExtras, montoHorasExtras: liquidacion.montoHorasExtras,
     gratificacion: liquidacion.gratificacion, colacion: liquidacion.colacion, movilizacion: liquidacion.movilizacion,
-    bonificacion: 0, asignacionFamiliar: liquidacion.asignacionFamiliar,
+    // Bonos y aguinaldo: lo imponible que no es sueldo, horas extra ni gratificacion.
+    bonificacion: otrosImponibles({ ...liquidacion, bonos: 0 }),
+    asignacionFamiliar: liquidacion.asignacionFamiliar,
     totalImponible: liquidacion.totalImponible, totalHaberes: liquidacion.totalHaberes ?? (liquidacion.totalImponible + liquidacion.colacion + liquidacion.movilizacion + liquidacion.asignacionFamiliar),
     afp: liquidacion.descuentoAFP, salud: liquidacion.descuentoSalud, afc: liquidacion.descuentoAFC,
     impuestoUnico: liquidacion.descuentoImpuesto, anticipos: liquidacion.anticipos + liquidacion.prestamos,

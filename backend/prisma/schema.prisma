@@ -265,6 +265,9 @@ model LiquidacionSueldo {
   // incluido en un AsientoContable) — evita centralizar el mismo periodo
   // dos veces por accidente.
   asientoId                String?
+  // Lo que se escribio al calcular (dias, horas extra, aguinaldo...), para
+  // volver a mostrarlo en el formulario del mes.
+  datosIngreso             Json?
   createdAt                DateTime  @default(now())
 
   trabajador Trabajador @relation(fields: [trabajadorId], references: [id], onDelete: Cascade)

@@ -132,11 +132,12 @@ interface MontoInputProps {
   className?: string;
   disabled?: boolean;
   error?: string;
+  id?: string;
 }
 
 /** Input de montos en pesos chilenos: muestra "1.234.567" mientras se escribe,
  *  entrega/recibe un number plano. Sin decimales (igual que formatCurrency). */
-export function MontoInput({ value, onChange, label, placeholder, className = '', disabled, error }: MontoInputProps) {
+export function MontoInput({ value, onChange, label, placeholder, className = '', disabled, error, id }: MontoInputProps) {
   const [texto, setTexto] = React.useState(() => (value ? value.toLocaleString('es-CL') : ''));
 
   React.useEffect(() => {
@@ -160,6 +161,7 @@ export function MontoInput({ value, onChange, label, placeholder, className = ''
         <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
       )}
       <input
+        id={id}
         type="text"
         inputMode="numeric"
         value={texto}

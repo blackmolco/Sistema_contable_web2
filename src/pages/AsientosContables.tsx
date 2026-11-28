@@ -77,6 +77,17 @@ export default function AsientosContables() {
     else setAsientoConsultado(asiento);
   }, [asientoIdEnlace, modoEnlace, asientoConsultado, state.asientos]);
 
+  // "Registrar pago" en Remuneraciones llega con ?nuevo=1.
+  const pideNuevo = searchParams.get('nuevo') === '1';
+  useEffect(() => {
+    if (!pideNuevo) return;
+    abrirModalNuevo();
+    const siguientes = new URLSearchParams(searchParams);
+    siguientes.delete('nuevo');
+    setSearchParams(siguientes, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pideNuevo]);
+
   const cerrarConsulta = () => {
     setAsientoConsultado(null);
     const siguientes = new URLSearchParams(searchParams);

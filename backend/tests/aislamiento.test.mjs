@@ -132,6 +132,7 @@ const CASOS_ESCRITURA_OTRA_EMPRESA = [
   ['put', '/api/periodos', { empresaId: EMPRESA_B, anio: 2026, mes: 5, estado: 'revision' }],
   ['post', '/api/trabajadores/liquidaciones/centralizar', { empresaId: EMPRESA_B, periodo: '2026-05' }],
   ['post', '/api/trabajadores/liquidaciones/descentralizar', { empresaId: EMPRESA_B, periodo: '2026-05' }],
+  ['post', '/api/trabajadores/liquidaciones/vista-previa', { empresaId: EMPRESA_B, periodo: '2026-05' }],
   ['post', '/api/ingreso-documentos', { tipoDocumento: 'factura', tipoTransaccion: 'venta', folio: 1, fecha: '2026-05-10', entidad: { rut: '11.111.111-1', razonSocial: 'Cliente ajeno' }, neto: 100, iva: 19, total: 119, empresaId: EMPRESA_B }],
   ['post', '/api/cuenta-corriente/aplicar', { empresaId: EMPRESA_B, fecha: '2026-05-10', cuentaMedioId: UUID, aplicaciones: [{ documentoId: UUID, rut: '1-9', nombre: 'X', cuentaControlId: UUID, monto: 10 }] }],
   ['patch', '/api/empresas/'+EMPRESA_B+'/cuentas-sistema', { clientes: UUID }],
@@ -258,6 +259,7 @@ describe('Permiso puntual: acceso a Remuneraciones', () => {
       ['get', '/api/trabajadores/liquidaciones?empresaId=' + EMPRESA_A],
       ['post', '/api/trabajadores/liquidaciones/calcular'],
       ['post', '/api/trabajadores/liquidaciones/centralizar'],
+      ['post', '/api/trabajadores/liquidaciones/vista-previa'],
       ['get', '/api/empresas/' + EMPRESA_A + '/cuentas-remuneraciones'],
     ]) {
       const res = await llamar(metodo, url, metodo === 'post' ? { empresaId: EMPRESA_A } : undefined, tokenContadorSinRemuneraciones);

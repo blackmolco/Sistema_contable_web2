@@ -71,6 +71,9 @@ const calcularLiquidacionSchema = z.object({
     empresaId: z.string().min(1).optional().nullable(),
 });
 
+// Campos del formulario del mes que se guardan tal como se escribieron.
+const CAMPOS_INGRESO = ['diasTrabajados', 'horasSemanales', 'horasExtra', 'sueldoBase', 'colacion', 'movilizacion', 'bonos', 'aguinaldo', 'anticipos', 'prestamos'];
+
 // === TRABAJADORES ===
 router.get('/', authenticateToken, exigirAccesoRemuneraciones, async (req, res) => {
     try {
@@ -224,10 +227,11 @@ router.post('/liquidaciones/calcular', authenticateToken, exigirAccesoRemuneraci
 
         const empresa = trabajador.empresaId ? await prisma.empresa.findUnique({ where: { id: trabajador.empresaId }, select: { mutualTasaPct: true } }) : null;
         const resultado = calcularLiquidacion(trabajador, req.body, indices, req.body.periodo, { mutualTasaPct: empresa?.mutualTasaPct ?? undefined });
+        const datosIngreso = Object.fromEntries(CAMPOS_INGRESO.filter(c => req.body[c] !== undefined).map(c => [c, req.body[c]]));
         const liquidacion = await prisma.liquidacionSueldo.upsert({
             where: { trabajadorId_periodo: { trabajadorId: req.body.trabajadorId, periodo: req.body.periodo } },
-            create: { trabajadorId: req.body.trabajadorId, periodo: req.body.periodo, ...resultado },
-            update: resultado,
+            create: { trabajadorId: req.body.trabajadorId, periodo: req.body.periodo, ...resultado, datosIngreso },
+            update: { ...resultado, datosIngreso },
             include: { trabajador: true },
         });
         await auditLog(req.usuario.id, 'CREAR', 'LiquidacionSueldo', liquidacion.id, { periodo: liquidacion.periodo, sueldoLiquido: liquidacion.sueldoLiquido }, req.ip, req.headers['user-agent']);
@@ -260,6 +264,32 @@ router.delete('/liquidaciones/:id', authenticateToken, exigirAccesoRemuneracione
     } catch (err) {
         logger.error({ err }, 'Error eliminando liquidacion');
         res.status(500).json({ error: 'Error al eliminar la liquidación' });
+    }
+});
+
+// Muestra el comprobante que se generaria al centralizar, sin escribir nada.
+// Es una ruta aparte (y no una opcion de /centralizar) para que pedir la vista
+// previa nunca pueda terminar contabilizando.
+router.post('/liquidaciones/vista-previa', authenticateToken, exigirAccesoRemuneraciones, writeLimiter, async (req, res) => {
+    try {
+        const { empresaId, periodo } = req.body || {};
+        if (!empresaId || !periodo) return res.status(400).json({ error: "Faltan 'empresaId' y 'periodo'" });
+        if (!exigirAccesoEmpresa(req, res, empresaId)) return;
+        const liquidaciones = await prisma.liquidacionSueldo.findMany({
+            where: { periodo, asientoId: null, trabajador: { empresaId } },
+            include: { trabajador: true },
+        });
+        if (liquidaciones.length === 0) return res.status(409).json({ error: 'No hay liquidaciones pendientes de centralizar para ese período.' });
+        const detalles = await lineasParaRemuneraciones(prisma, empresaId, liquidaciones);
+        res.json({
+            fecha: `${periodo}-01`,
+            glosa: `Centralización Remuneraciones ${periodo}`,
+            cantidad: liquidaciones.length,
+            detalles: detalles.map(d => ({ cuentaCodigo: d.cuentaCodigo, cuentaNombre: d.cuentaNombre, debe: d.debe || 0, haber: d.haber || 0, rutAuxiliar: d.rutAuxiliar, nombreAuxiliar: d.nombreAuxiliar })),
+        });
+    } catch (err) {
+        logger.error({ err }, 'Error en vista previa de centralizacion');
+        res.status(err.status || 422).json({ error: err.message || 'No se pudo armar el comprobante' });
     }
 });
 
@@ -327,19 +357,25 @@ router.post('/liquidaciones/descentralizar', authenticateToken, exigirAccesoRemu
                 err.status = 404;
                 throw err;
             }
-            const asientoId = liquidaciones[0].asientoId;
-            const asiento = await tx.asientoContable.findUnique({ where: { id: asientoId } });
-            if (!asiento || asiento.estado === 'anulado') {
+            // Si el periodo se centralizo en mas de una tanda hay un asiento por
+            // tanda: se anulan todos, o quedaria gasto vigente de liquidaciones
+            // que vuelven a estar libres.
+            const vigentes = [];
+            for (const id of [...new Set(liquidaciones.map(l => l.asientoId))]) {
+                const asiento = await tx.asientoContable.findUnique({ where: { id } });
+                if (asiento && asiento.estado !== 'anulado') vigentes.push(id);
+            }
+            if (vigentes.length === 0) {
                 const err = new Error('El asiento de esa centralización ya está anulado o no existe.');
                 err.status = 409;
                 throw err;
             }
-            await tx.asientoContable.update({ where: { id: asientoId }, data: { estado: 'anulado' } });
+            for (const id of vigentes) await tx.asientoContable.update({ where: { id }, data: { estado: 'anulado' } });
             await tx.liquidacionSueldo.updateMany({
                 where: { id: { in: liquidaciones.map(l => l.id) } },
                 data: { asientoId: null, estado: 'calculada' },
             });
-            return { asientoId, liquidacionesLiberadas: liquidaciones.length };
+            return { asientoId: vigentes[0], asientoIds: vigentes, liquidacionesLiberadas: liquidaciones.length };
         });
 
         await auditLog(req.usuario.id, 'ANULAR', 'AsientoContable', resultado.asientoId, { origen: 'descentralizacion_remuneraciones', periodo }, req.ip, req.headers['user-agent']);

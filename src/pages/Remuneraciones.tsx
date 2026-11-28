@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Wallet, Plus, Save, Calculator, Landmark, ChevronDown, ChevronUp, CheckCircle2, Pencil, Trash2, Search, History, FileDown, Undo2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Wallet, Plus, Save, Calculator, ChevronDown, ChevronUp, CheckCircle2, Pencil, Trash2, Search, History, FileDown, Settings } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { Button, Input, SearchSelect } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
@@ -13,6 +13,12 @@ import { getErrorMessage } from '../services/errorHandler';
 import { AFP_DATA } from '../data/normativa';
 import { useNavigate } from 'react-router-dom';
 import { generarPDFLiquidacionRemuneraciones } from '../services/reportesPdf';
+import { PasosRemuneraciones } from '../components/remuneraciones/PasosRemuneraciones';
+import { FormularioMes } from '../components/remuneraciones/FormularioMes';
+import { DetalleLiquidacion } from '../components/remuneraciones/DetalleLiquidacion';
+import { PanelContabilizar, VistaPrevia } from '../components/remuneraciones/PanelContabilizar';
+import { DatosMes, datosDelMes, errorEnDatos, mismosDatos, nombreMes, pasoActual } from '../utils/remuneraciones';
+import { saldosPorDocumento } from '../utils/auxiliarTrabajador';
 
 interface Trabajador {
   id: string;
@@ -81,7 +87,6 @@ interface Liquidacion {
   diasTrabajados: number;
   sueldoBase: number;
   horasExtras: number;
-  montoHorasExtras: number;
   gratificacion: number;
   colacion: number;
   movilizacion: number;
@@ -98,6 +103,15 @@ interface Liquidacion {
   sueldoLiquido: number;
   estado: string;
   asientoId: string | null;
+  bonos: number;
+  montoHorasExtras: number;
+  otrosDescuentos?: number;
+  aporteSis?: number;
+  aporteReformaPrevisional?: number;
+  aporteMutual?: number;
+  aporteAfcEmpresa?: number;
+  costoTotalEmpresa?: number;
+  datosIngreso?: Partial<DatosMes> | null;
 }
 
 const periodoActual = () => new Date().toISOString().slice(0, 7);
@@ -111,13 +125,11 @@ const initialTrabajadorForm = {
   tipoTrabajadorPrevired: '0',
 };
 
-const initialEntradaForm = { diasTrabajados: 30, bonos: 0, aguinaldo: 0, horasExtra: 0, anticipos: 0, prestamos: 0 };
-
 const MUTUALES = ['ACHS', 'Mutual de Seguridad CChC', 'IST', 'ISL (Estado)', 'Otra'];
 const initialMutualForm = { mutualNombre: MUTUALES[0], mutualTasaPct: 0.90 };
 
 export default function Remuneraciones() {
-  const { showToast } = useApp();
+  const { state, showToast } = useApp();
   const navigate = useNavigate();
   const confirmDialog = useConfirm();
   const empresaId = useAppStore(s => s.empresaActiva?.id ?? null);
@@ -147,7 +159,17 @@ export default function Remuneraciones() {
   const [guardandoMutual, setGuardandoMutual] = useState(false);
 
   const [filaAbierta, setFilaAbierta] = useState<string | null>(null);
-  const [entradas, setEntradas] = useState<Record<string, typeof initialEntradaForm>>({});
+  // Solo lo que se esta editando, por periodo y trabajador. Lo guardado se
+  // deriva de la liquidacion (ver datosDelMes).
+  const [ediciones, setEdiciones] = useState<Record<string, DatosMes>>({});
+  // "empresa|periodo" de los datos en pantalla: mientras no coincida con la
+  // seleccion no se muestran, para no llenar un mes con datos de otro.
+  const [cargado, setCargado] = useState('');
+  const ultimaCarga = useRef(0);
+  const [errorCarga, setErrorCarga] = useState(false);
+  const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia | null>(null);
+  const [cargandoVista, setCargandoVista] = useState(false);
+  const [mostrarConfig, setMostrarConfig] = useState(false);
   const [calculando, setCalculando] = useState<string | null>(null);
 
   const [centralizando, setCentralizando] = useState(false);
@@ -167,6 +189,9 @@ export default function Remuneraciones() {
   const cargarTodo = useCallback(async () => {
     if (!empresaId) { setTrabajadores([]); return; }
     setLoading(true);
+    setVistaPrevia(null);
+    setErrorCarga(false);
+    const carga = ++ultimaCarga.current;
     try {
       const [dataTrab, dataIndice, dataLiq, dataEmpresas] = await Promise.all([
         apiFetch<Trabajador[] | { data: Trabajador[] }>(`/api/trabajadores?empresaId=${encodeURIComponent(empresaId)}`),
@@ -174,12 +199,16 @@ export default function Remuneraciones() {
         apiFetch<Liquidacion[] | { data: Liquidacion[] }>(`/api/trabajadores/liquidaciones?empresaId=${encodeURIComponent(empresaId)}&periodo=${periodo}`),
         apiFetch<EmpresaInfo[]>('/api/empresas'),
       ]);
+      if (carga !== ultimaCarga.current) return;
       setTrabajadores(Array.isArray(dataTrab) ? dataTrab : (dataTrab as { data: Trabajador[] }).data ?? []);
       setIndice(dataIndice ?? null);
       const liqArray = Array.isArray(dataLiq) ? dataLiq : (dataLiq as { data: Liquidacion[] }).data ?? [];
       setLiquidaciones(Object.fromEntries(liqArray.map(l => [l.trabajadorId, l])));
       setMutual(dataEmpresas.find(e => e.id === empresaId) ?? null);
+      setCargado(`${empresaId}|${periodo}`);
     } catch (err) {
+      if (carga !== ultimaCarga.current) return;
+      setErrorCarga(true);
       showToast('error', 'Error', `No se pudo cargar la información: ${getErrorMessage(err)}`);
     } finally {
       setLoading(false);
@@ -188,6 +217,8 @@ export default function Remuneraciones() {
   }, [empresaId, periodo]);
 
   useEffect(() => { cargarTodo(); }, [cargarTodo]);
+  // Al cambiar de mes o de empresa se descarta lo escrito y no calculado.
+  useEffect(() => { setEdiciones({}); setFilaAbierta(null); }, [empresaId, periodo]);
 
   const cargarCuentasConfig = useCallback(async () => {
     if (!empresaId) return;
@@ -343,22 +374,23 @@ export default function Remuneraciones() {
     }
   };
 
-  const abrirFila = (trabajadorId: string) => {
-    setFilaAbierta(actual => actual === trabajadorId ? null : trabajadorId);
-    setEntradas(e => e[trabajadorId] ? e : { ...e, [trabajadorId]: initialEntradaForm });
-  };
+  const claveEdicion = (trabajadorId: string) => `${periodo}|${trabajadorId}`;
 
-  const calcularLiquidacion = async (trabajadorId: string) => {
+  const calcularLiquidacion = async (t: Trabajador) => {
     if (!empresaId || !indice) return;
-    setCalculando(trabajadorId);
+    const datos = ediciones[claveEdicion(t.id)] ?? datosDelMes(t, liquidaciones[t.id], periodo);
+    const problema = errorEnDatos(datos);
+    if (problema) { showToast('error', 'Revisa los datos', problema); return; }
+    setCalculando(t.id);
     try {
-      const entrada = entradas[trabajadorId] || initialEntradaForm;
-      const body = { trabajadorId, periodo, empresaId, ...entrada };
+      const body = { trabajadorId: t.id, periodo, empresaId, ...datos };
       const res = await apiFetchRaw('/api/trabajadores/liquidaciones/calcular', { method: 'POST', body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-      setLiquidaciones(l => ({ ...l, [trabajadorId]: data }));
-      showToast('success', 'Liquidación calculada', `Líquido a pagar: ${formatCurrency(data.sueldoLiquido)}`);
+      setLiquidaciones(l => ({ ...l, [t.id]: { ...data, datosIngreso: data.datosIngreso ?? datos } }));
+      setEdiciones(e => { const siguientes = { ...e }; delete siguientes[claveEdicion(t.id)]; return siguientes; });
+      setVistaPrevia(null);
+      showToast('success', 'Liquidación guardada', `Líquido a pagar: ${formatCurrency(data.sueldoLiquido)}`);
     } catch (err) {
       showToast('error', 'Error al calcular', getErrorMessage(err));
     } finally {
@@ -366,11 +398,27 @@ export default function Remuneraciones() {
     }
   };
 
+  const verComprobante = async () => {
+    if (!empresaId) return;
+    setCargandoVista(true);
+    try {
+      const res = await apiFetchRaw('/api/trabajadores/liquidaciones/vista-previa', { method: 'POST', body: JSON.stringify({ empresaId, periodo }) });
+      if (res.status === 404) { setVistaPrevia({}); return; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+      setVistaPrevia(data);
+    } catch (err) {
+      showToast('error', 'No se puede contabilizar', getErrorMessage(err));
+    } finally {
+      setCargandoVista(false);
+    }
+  };
+
   const centralizar = async () => {
     if (!empresaId) return;
     const pendientes = trabajadores.filter(t => liquidaciones[t.id] && !liquidaciones[t.id].asientoId);
     if (pendientes.length === 0) {
-      showToast('warning', 'Nada que centralizar', 'No hay liquidaciones calculadas y sin centralizar para este período.');
+      showToast('warning', 'Nada que contabilizar', 'No hay liquidaciones calculadas y sin contabilizar en este mes.');
       return;
     }
     setCentralizando(true);
@@ -378,10 +426,11 @@ export default function Remuneraciones() {
       const res = await apiFetchRaw('/api/trabajadores/liquidaciones/centralizar', { method: 'POST', body: JSON.stringify({ empresaId, periodo }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-      showToast('success', 'Remuneraciones centralizadas', `Asiento N° ${data.numero} generado con ${pendientes.length} liquidación(es).`);
+      showToast('success', 'Remuneraciones contabilizadas', `Comprobante N° ${data.numero} generado con ${pendientes.length} liquidación(es).`);
+      window.dispatchEvent(new Event('scc:login')); // trae el comprobante nuevo
       cargarTodo();
     } catch (err) {
-      showToast('error', 'Error al centralizar', getErrorMessage(err));
+      showToast('error', 'Error al contabilizar', getErrorMessage(err));
     } finally {
       setCentralizando(false);
     }
@@ -390,8 +439,8 @@ export default function Remuneraciones() {
   const descentralizar = async () => {
     if (!empresaId) return;
     const ok = await confirmDialog({
-      title: 'Deshacer centralización',
-      message: `Esto anula el asiento contable de ${periodo} y libera esas liquidaciones para que se puedan recalcular. Solo funciona si el período contable sigue abierto.`,
+      title: 'Deshacer contabilización',
+      message: `Esto anula el comprobante de ${nombreMes(periodo)} y deja las liquidaciones disponibles para recalcular. Si ya registraste pagos de ese mes, revísalos. Solo funciona si el período contable sigue abierto.`,
       confirmText: 'Deshacer',
       variant: 'warning',
     });
@@ -401,10 +450,11 @@ export default function Remuneraciones() {
       const res = await apiFetchRaw('/api/trabajadores/liquidaciones/descentralizar', { method: 'POST', body: JSON.stringify({ empresaId, periodo }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-      showToast('success', 'Centralización deshecha', `Se liberaron ${data.liquidacionesLiberadas} liquidación(es) de ${periodo}.`);
+      showToast('success', 'Contabilización deshecha', `Se liberaron ${data.liquidacionesLiberadas} liquidación(es) de ${nombreMes(periodo)}.`);
+      window.dispatchEvent(new Event('scc:login'));
       cargarTodo();
     } catch (err) {
-      showToast('error', 'Error al descentralizar', getErrorMessage(err));
+      showToast('error', 'Error al deshacer', getErrorMessage(err));
     } finally {
       setDescentralizando(false);
     }
@@ -455,6 +505,8 @@ export default function Remuneraciones() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
       setLiquidaciones(ls => { const next = { ...ls }; delete next[t.id]; return next; });
+      setEdiciones(e => { const siguientes = { ...e }; delete siguientes[claveEdicion(t.id)]; return siguientes; });
+      setVistaPrevia(null);
       showToast('success', 'Liquidación eliminada', `Se eliminó la liquidación de ${liq.periodo}.`);
     } catch (err) {
       showToast('error', 'Error al eliminar', getErrorMessage(err));
@@ -463,96 +515,261 @@ export default function Remuneraciones() {
     }
   };
 
-  const totalCalculadas = trabajadores.filter(t => liquidaciones[t.id]).length;
-  const totalPendientesCentralizar = trabajadores.filter(t => liquidaciones[t.id] && !liquidaciones[t.id].asientoId).length;
-  const totalCentralizados = trabajadores.filter(t => liquidaciones[t.id]?.asientoId).length;
+  const alDia = cargado === `${empresaId}|${periodo}`;
+  const conLiquidacion = alDia ? trabajadores.filter(t => liquidaciones[t.id]) : [];
+  const totalPendientesCentralizar = conLiquidacion.filter(t => !liquidaciones[t.id].asientoId).length;
+  const centralizadas = conLiquidacion.map(t => liquidaciones[t.id]).filter(l => l.asientoId);
+  const activos = trabajadores.filter(t => t.estado === 'activo');
+
+  // Comprobantes y saldo por pagar salen de la contabilidad ya sincronizada;
+  // mientras no llegue el comprobante no se afirma nada del pago.
+  const saldos = useMemo(() => saldosPorDocumento(state.asientos ?? [], state.cuentas), [state.asientos, state.cuentas]);
+  const idsAsientos = [...new Set(centralizadas.map(l => l.asientoId as string))];
+  const comprobantes = idsAsientos.flatMap(id => {
+    const a = (state.asientos ?? []).find(x => x.id === id);
+    return a ? [{ id, numero: a.numero }] : [];
+  });
+  const porPagar = centralizadas.length > 0 && comprobantes.length === idsAsientos.length
+    ? centralizadas.reduce((suma, l) => {
+      let saldo = 0;
+      saldos.forEach((valor, clave) => { if (clave.endsWith(`|${l.id}-pagar`)) saldo += valor; });
+      return suma + saldo;
+    }, 0)
+    : null;
+
+  const sinCalcular = alDia ? trabajadores.filter(t => {
+    const edicion = ediciones[claveEdicion(t.id)];
+    return edicion && liquidaciones[t.id] && !mismosDatos(edicion, datosDelMes(t, liquidaciones[t.id], periodo));
+  }).map(t => `${t.nombres} ${t.apellidos}`.trim()) : [];
+
+  const paso = pasoActual({
+    hayIndicadores: indice !== null, activos: activos.length,
+    calculados: alDia ? activos.filter(t => liquidaciones[t.id]).length : 0,
+    pendientes: totalPendientesCentralizar, centralizadas: centralizadas.length,
+    viendoComprobante: vistaPrevia !== null, porPagar,
+  });
+
+  // Con un solo trabajador no hay nada que elegir: se abre de inmediato.
+  const unico = trabajadores.length === 1 ? trabajadores[0].id : null;
+  useEffect(() => { if (unico && alDia) setFilaAbierta(unico); }, [unico, alDia]);
+
   const busquedaNorm = busqueda.trim().toLowerCase();
   const trabajadoresFiltrados = busquedaNorm
     ? trabajadores.filter(t => `${t.nombres} ${t.apellidos} ${t.rut}`.toLowerCase().includes(busquedaNorm))
     : trabajadores;
+  const accion = 'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800';
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-4 max-w-6xl mx-auto">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <div className="p-3 bg-primary/10 rounded-lg">
             <Wallet className="text-primary" size={24} />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Remuneraciones</h1>
-            <p className="text-sm text-gray-500 mt-1">Liquidar sueldos del mes y centralizar el gasto en la contabilidad.</p>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Remuneraciones</h1>
+            <p className="text-sm text-gray-500 mt-1 dark:text-gray-400">Liquida los sueldos del mes, contabilízalos y registra el pago.</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-gray-600">Período</label>
-          <input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary/20" />
+          <label htmlFor="periodo-remuneraciones" className="text-sm font-medium text-gray-600 dark:text-gray-300">Mes</label>
+          <input id="periodo-remuneraciones" type="month" value={periodo} onChange={(e) => { if (e.target.value) setPeriodo(e.target.value); }} className="cc-field px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-primary/20 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100" />
         </div>
       </div>
 
-      {/* Índices previsionales del período */}
-      <Card>
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Landmark size={18} className="text-gray-500" />
-            <h3 className="font-semibold text-gray-800">Índices previsionales — {periodo}</h3>
-          </div>
-          <button type="button" onClick={() => navigate('/indicadores-previred')} className="text-xs font-semibold text-primary hover:underline">
-            {esAdminGlobal ? 'Cargar / editar indicadores' : 'Ver indicadores'}
-          </button>
-        </div>
-        {indice === undefined ? (
-          <p className="text-sm text-gray-400">Cargando...</p>
-        ) : indice ? (
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
-            <div><p className="text-[10px] text-gray-500 uppercase">UF</p><p className="font-bold">{formatCurrency(indice.valorUf)}</p></div>
-            <div><p className="text-[10px] text-gray-500 uppercase">UTM</p><p className="font-bold">{formatCurrency(indice.valorUtm)}</p></div>
-            <div><p className="text-[10px] text-gray-500 uppercase">Sueldo Mínimo</p><p className="font-bold">{formatCurrency(indice.sueldoMinimo)}</p></div>
-            <div><p className="text-[10px] text-gray-500 uppercase">Tasa SIS</p><p className="font-bold">{(indice.tasaSis * 100).toFixed(2)}%</p></div>
-            <div><p className="text-[10px] text-gray-500 uppercase">Tope AFP/Salud</p><p className="font-bold">{indice.topeAfpSaludUf} UF</p></div>
-          </div>
-        ) : (
-          <p className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Aún no se cargan los índices previsionales de {periodo}
-            {esAdminGlobal ? ' — impórtalos en Indicadores Previred antes de calcular liquidaciones.' : '. Pide a tu administrador que los cargue antes de calcular liquidaciones.'}
-          </p>
-        )}
-      </Card>
+      <PasosRemuneraciones actual={paso} />
 
-      {/* Mutual de Seguridad de esta empresa */}
-      <Card>
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Landmark size={18} className="text-gray-500" />
-            <h3 className="font-semibold text-gray-800">Mutual de Seguridad</h3>
-          </div>
-          {puedeConfigurarMutual && (
-            <button
-              onClick={() => { setFormMutual(mutual?.mutualTasaPct != null ? { mutualNombre: mutual.mutualNombre || MUTUALES[0], mutualTasaPct: mutual.mutualTasaPct } : initialMutualForm); setMostrarFormMutual(true); }}
-              className="text-xs text-primary hover:underline"
-            >
-              {mutual?.mutualTasaPct != null ? 'Editar' : 'Configurar tasa real'}
-            </button>
+      {/* Indicadores del mes */}
+      <div className={`flex flex-wrap items-center justify-between gap-2 text-sm ${indice === null ? 'rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200' : 'text-gray-600 dark:text-gray-400'}`}>
+        <p className="flex items-center gap-1.5">
+          {indice === undefined || !alDia ? 'Cargando el mes…' : indice ? (
+            <>
+              <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" />
+              Indicadores Previred de {nombreMes(periodo)} cargados (UF {formatCurrency(indice.valorUf)}, mínimo {formatCurrency(indice.sueldoMinimo)})
+            </>
+          ) : (
+            <>Faltan los indicadores Previred de {nombreMes(periodo)}. {esAdminGlobal ? 'Impórtalos antes de calcular.' : 'Pide al administrador que los cargue antes de calcular.'}</>
           )}
-        </div>
-        {mutual?.mutualTasaPct != null ? (
-          <p className="text-sm text-gray-700">{mutual.mutualNombre || 'Mutual'} — <strong>{mutual.mutualTasaPct}%</strong> (tasa real de esta empresa)</p>
+        </p>
+        <button type="button" onClick={() => navigate('/indicadores-previred')} className="text-xs font-semibold text-primary hover:underline dark:text-blue-300">
+          {esAdminGlobal ? 'Cargar o editar indicadores' : 'Ver indicadores'}
+        </button>
+      </div>
+
+      {/* Trabajadores + liquidaciones del mes */}
+      <Card
+        title={`Trabajadores (${trabajadoresFiltrados.length}${busqueda ? ` de ${trabajadores.length}` : ''})`}
+        action={<Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => { setEditandoTrabajadorId(null); setFormTrabajador(initialTrabajadorForm); setMostrarFormTrabajador(true); }}>Nuevo trabajador</Button>}
+      >
+        {trabajadores.length > 1 && (
+          <div className="relative mb-3">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              aria-label="Buscar trabajador"
+              value={busqueda}
+              onChange={e => setBusqueda(e.target.value)}
+              placeholder="Buscar por nombre o RUT..."
+              className="cc-field w-full pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-primary/20 dark:border-gray-700 dark:bg-gray-800"
+            />
+          </div>
+        )}
+        {errorCarga ? (
+          <div className="py-8 text-center text-sm text-gray-500">
+            No se pudo cargar el mes. <button type="button" onClick={cargarTodo} className="font-semibold text-primary hover:underline">Reintentar</button>
+          </div>
+        ) : loading || (!alDia && empresaId) ? (
+          <div className="py-8 text-center text-gray-400 text-sm">Cargando...</div>
+        ) : trabajadores.length === 0 ? (
+          <div className="py-8 text-center text-gray-500 text-sm">Agrega el primer trabajador con «Nuevo trabajador».</div>
+        ) : trabajadoresFiltrados.length === 0 ? (
+          <div className="py-8 text-center text-gray-400 text-sm">Ningún trabajador coincide con "{busqueda}".</div>
         ) : (
-          <p className="text-sm text-gray-500">
-            Usando el piso legal <strong>0,90%</strong> (Ley 16.744) — si esta empresa tiene una tasa adicional propia con su Mutual (según rubro o siniestralidad),
-            {puedeConfigurarMutual ? ' configúrala con el botón de arriba.' : ' pide a tu administrador que la configure.'}
-          </p>
+          <div className="divide-y divide-gray-100 dark:divide-gray-800">
+            {trabajadoresFiltrados.map(t => {
+              const liq = liquidaciones[t.id];
+              const abierta = filaAbierta === t.id;
+              const contabilizada = Boolean(liq?.asientoId);
+              const datos = ediciones[claveEdicion(t.id)] ?? datosDelMes(t, liq, periodo);
+              const inactivo = t.estado !== 'activo';
+              return (
+                <div key={t.id} className={`py-3 ${inactivo ? 'opacity-70' : ''}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-[12rem] flex-1">
+                      <p className="font-medium text-gray-900 truncate dark:text-gray-100">
+                        {t.nombres} {t.apellidos}
+                        {inactivo && <span className="ml-2 inline-flex items-center text-[11px] px-1.5 py-0.5 rounded-full font-medium bg-gray-200 text-gray-600 align-middle">{t.estado === 'suspendido' ? 'Suspendido' : 'Desvinculado'}</span>}
+                      </p>
+                      <p className="text-xs text-gray-500 truncate">{t.cargo || 'Sin cargo'} · {t.isapre || 'Fonasa'}{t.tipoTrabajadorPrevired === '1' || t.tipoTrabajadorPrevired === '2' ? ' · Pensionado' : ` · ${t.afp}`}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`text-xs px-2 py-1 rounded-full font-medium ${contabilizada ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : liq ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'}`}>
+                        {liq ? `${contabilizada ? 'Contabilizada' : 'Calculada'}: ${formatCurrency(liq.sueldoLiquido)}` : 'Sin calcular'}
+                      </span>
+                      <Button size="sm" variant={abierta || liq ? 'secondary' : 'primary'} aria-expanded={abierta} icon={abierta ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setFilaAbierta(abierta ? null : t.id)}>
+                        {abierta ? 'Cerrar' : contabilizada ? 'Ver liquidación' : 'Ingresar datos del mes'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {abierta && (
+                    <div className="mt-3 space-y-4">
+                      <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-800/50">
+                        {contabilizada && (
+                          <p className="mb-3 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 dark:bg-blue-950/40 dark:text-blue-200 dark:border-blue-800">
+                            Este mes ya está contabilizado. Para cambiar un dato, primero usa «Deshacer contabilización».
+                          </p>
+                        )}
+                        <FormularioMes
+                          idBase={`liq-${t.id}`}
+                          datos={datos}
+                          soloLectura={contabilizada}
+                          onCambio={(nuevos) => { setEdiciones(e => ({ ...e, [claveEdicion(t.id)]: nuevos })); setVistaPrevia(null); }}
+                        />
+                        {!contabilizada && (
+                          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                            {liq && (
+                              <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} loading={eliminandoLiqId === liq.id} onClick={() => eliminarLiquidacion(t, liq)}>
+                                Eliminar liquidación
+                              </Button>
+                            )}
+                            <Button
+                              variant={liq && !sinCalcular.includes(`${t.nombres} ${t.apellidos}`.trim()) ? 'secondary' : 'primary'}
+                              icon={<Calculator size={16} />}
+                              loading={calculando === t.id}
+                              disabled={!indice}
+                              onClick={() => calcularLiquidacion(t)}
+                            >
+                              Calcular y guardar
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {liq && (
+                        <DetalleLiquidacion
+                          liq={liq}
+                          salud={t.isapre || 'Fonasa (7%)'}
+                          generandoPdf={generandoPdfId === t.id}
+                          onPdf={indice ? () => descargarPdf(t, liq) : undefined}
+                        />
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-xs font-medium text-gray-500">Ficha del trabajador:</span>
+                        <button type="button" onClick={() => iniciarEdicionTrabajador(t)} className={accion}><Pencil size={13} />Editar</button>
+                        <button type="button" onClick={() => verHistorial(t)} className={accion}><History size={13} />Historial</button>
+                        <button type="button" onClick={() => cambiarEstadoTrabajador(t, inactivo ? 'activo' : 'desvinculado')} disabled={cambiandoEstadoId === t.id} className={accion}>
+                          {inactivo ? 'Reactivar' : 'Desvincular'}
+                        </button>
+                        <button type="button" onClick={() => eliminarTrabajador(t)} disabled={eliminandoId === t.id} className={accion}><Trash2 size={13} />Eliminar</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </Card>
 
-      {/* Cuentas usadas al centralizar */}
+      {alDia && trabajadores.length > 0 && (
+        <PanelContabilizar
+          periodo={periodo}
+          pendientes={totalPendientesCentralizar}
+          centralizadas={centralizadas.length}
+          comprobantes={comprobantes}
+          porPagar={porPagar}
+          sinCalcular={sinCalcular}
+          vistaPrevia={vistaPrevia}
+          cargandoVista={cargandoVista}
+          centralizando={centralizando}
+          descentralizando={descentralizando}
+          onVer={verComprobante}
+          onVolver={() => setVistaPrevia(null)}
+          onConfirmar={centralizar}
+          onDeshacer={descentralizar}
+        />
+      )}
+
+      {/* Configuracion de la empresa: se toca pocas veces */}
       <Card>
-        <button type="button" onClick={() => setMostrarCuentasConfig(v => !v)} className="w-full flex items-center justify-between text-left">
-          <div className="flex items-center gap-2">
-            <Landmark size={18} className="text-gray-500" />
-            <h3 className="font-semibold text-gray-800">Cuentas de Centralización</h3>
-          </div>
-          {mostrarCuentasConfig ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+        <button type="button" onClick={() => setMostrarConfig(v => !v)} aria-expanded={mostrarConfig} className="w-full flex items-center justify-between gap-3 text-left">
+          <span className="flex items-center gap-2">
+            <Settings size={18} className="text-gray-500" />
+            <span className="font-semibold text-gray-800 dark:text-gray-100">Configuración: mutual y cuentas contables</span>
+          </span>
+          {mostrarConfig ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
         </button>
+        {mostrarConfig && (
+          <div className="mt-4 space-y-5">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Mutual de Seguridad</h3>
+                {puedeConfigurarMutual && (
+                  <button
+                    onClick={() => { setFormMutual(mutual?.mutualTasaPct != null ? { mutualNombre: mutual.mutualNombre || MUTUALES[0], mutualTasaPct: mutual.mutualTasaPct } : initialMutualForm); setMostrarFormMutual(true); }}
+                    className="text-xs text-primary hover:underline"
+                  >
+                    {mutual?.mutualTasaPct != null ? 'Editar' : 'Configurar tasa real'}
+                  </button>
+                )}
+              </div>
+              {mutual?.mutualTasaPct != null ? (
+                <p className="text-sm text-gray-700 dark:text-gray-300">{mutual.mutualNombre || 'Mutual'} — <strong>{mutual.mutualTasaPct}%</strong> (tasa real de esta empresa)</p>
+              ) : (
+                <p className="text-sm text-gray-500">
+                  Usando el piso legal <strong>0,90%</strong> (Ley 16.744) — si esta empresa tiene una tasa adicional propia con su Mutual (según rubro o siniestralidad),
+                  {puedeConfigurarMutual ? ' configúrala con el botón de arriba.' : ' pide a tu administrador que la configure.'}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <button type="button" onClick={() => setMostrarCuentasConfig(v => !v)} aria-expanded={mostrarCuentasConfig} className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
+                Cuentas que se usan al contabilizar
+                {mostrarCuentasConfig ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+              </button>
         {mostrarCuentasConfig && (
           <div className="mt-3 space-y-2">
             <p className="text-xs text-gray-500 mb-2">
@@ -589,176 +806,10 @@ export default function Remuneraciones() {
             )}
           </div>
         )}
-      </Card>
-
-      {/* Trabajadores + liquidaciones del período */}
-      <Card
-        title={`Trabajadores (${trabajadoresFiltrados.length}${busqueda ? ` de ${trabajadores.length}` : ''})`}
-        action={<Button size="sm" icon={<Plus size={14} />} onClick={() => { setEditandoTrabajadorId(null); setFormTrabajador(initialTrabajadorForm); setMostrarFormTrabajador(true); }}>Nuevo Trabajador</Button>}
-      >
-        {trabajadores.length > 0 && (
-          <div className="relative mb-3">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              value={busqueda}
-              onChange={e => setBusqueda(e.target.value)}
-              placeholder="Buscar por nombre o RUT..."
-              className="w-full pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
-        )}
-        {loading ? (
-          <div className="py-8 text-center text-gray-400 text-sm">Cargando...</div>
-        ) : trabajadores.length === 0 ? (
-          <div className="py-8 text-center text-gray-400 text-sm">No hay trabajadores registrados para esta empresa.</div>
-        ) : trabajadoresFiltrados.length === 0 ? (
-          <div className="py-8 text-center text-gray-400 text-sm">Ningún trabajador coincide con "{busqueda}".</div>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {trabajadoresFiltrados.map(t => {
-              const liq = liquidaciones[t.id];
-              const abierta = filaAbierta === t.id;
-              const entrada = entradas[t.id] || initialEntradaForm;
-              const inactivo = t.estado !== 'activo';
-              return (
-                <div key={t.id} className={`py-3 ${inactivo ? 'opacity-60' : ''}`}>
-                  <div className="w-full flex items-center justify-between gap-2">
-                    <button onClick={() => abrirFila(t.id)} className="flex-1 min-w-0 flex items-center justify-between text-left">
-                      <div className="min-w-0">
-                        <p className="font-medium text-gray-900 truncate">
-                          {t.nombres} {t.apellidos}
-                          {inactivo && <span className="ml-2 inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-gray-200 text-gray-600 align-middle">{t.estado === 'suspendido' ? 'Suspendido' : 'Desvinculado'}</span>}
-                        </p>
-                        <p className="text-xs text-gray-500 truncate">{t.cargo || 'Sin cargo'} · {t.afp}{t.isapre ? ` · ${t.isapre}` : ' · Fonasa'}</p>
-                      </div>
-                      <div className="flex items-center gap-3 flex-shrink-0 ml-3">
-                        {liq ? (
-                          <span className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full font-medium ${liq.asientoId ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                            {liq.asientoId && <CheckCircle2 size={12} />}
-                            Líquido: {formatCurrency(liq.sueldoLiquido)}{liq.asientoId ? ' (centralizado)' : ''}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-gray-400">Sin calcular</span>
-                        )}
-                        {abierta ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
-                      </div>
-                    </button>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => cambiarEstadoTrabajador(t, inactivo ? 'activo' : 'desvinculado')}
-                        disabled={cambiandoEstadoId === t.id}
-                        title={inactivo ? 'Reactivar' : 'Marcar como desvinculado'}
-                        className="px-2 py-1 text-[11px] rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50"
-                      >
-                        {inactivo ? 'Reactivar' : 'Desvincular'}
-                      </button>
-                      {liq && indice && (
-                        <button type="button" onClick={() => descargarPdf(t, liq)} disabled={generandoPdfId === t.id} title="Descargar liquidación en PDF" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50">
-                          <FileDown size={15} />
-                        </button>
-                      )}
-                      <button type="button" onClick={() => verHistorial(t)} title="Historial de liquidaciones" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700">
-                        <History size={15} />
-                      </button>
-                      <button type="button" onClick={() => iniciarEdicionTrabajador(t)} title="Editar" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700">
-                        <Pencil size={15} />
-                      </button>
-                      <button type="button" onClick={() => eliminarTrabajador(t)} disabled={eliminandoId === t.id} title="Eliminar" className="p-1.5 rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50">
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
-                  {abierta && (
-                    <div className="mt-3 bg-gray-50 border border-gray-200 rounded-lg p-4 grid grid-cols-2 md:grid-cols-3 gap-3">
-                      {liq?.asientoId && (
-                        <p className="col-span-2 md:col-span-3 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
-                          Esta liquidación ya fue centralizada — para recalcularla, primero hay que descentralizarla (pídeselo a tu administrador).
-                        </p>
-                      )}
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Días trabajados</label>
-                        <input type="number" min={0} max={31} value={entrada.diasTrabajados} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, diasTrabajados: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Bonos imponibles</label>
-                        <input type="number" min={0} value={entrada.bonos} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, bonos: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Aguinaldo</label>
-                        <input type="number" min={0} value={entrada.aguinaldo} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, aguinaldo: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Horas extra</label>
-                        <input type="number" min={0} value={entrada.horasExtra} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, horasExtra: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Anticipos</label>
-                        <input type="number" min={0} value={entrada.anticipos} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, anticipos: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-gray-600 mb-1">Préstamos</label>
-                        <input type="number" min={0} value={entrada.prestamos} onChange={e => setEntradas(x => ({ ...x, [t.id]: { ...entrada, prestamos: Number(e.target.value) } }))} className="w-full px-2 py-1.5 border rounded text-sm" />
-                      </div>
-                      <div className="col-span-2 md:col-span-3 flex items-center justify-between gap-3 pt-2 border-t border-gray-200">
-                        {liq && (
-                          <p className="text-xs text-gray-600">
-                            Imponible {formatCurrency(liq.totalImponible)} · Descuentos {formatCurrency(liq.totalDescuentos)} · <strong>Líquido {formatCurrency(liq.sueldoLiquido)}</strong>
-                          </p>
-                        )}
-                        <div className="ml-auto flex items-center gap-2">
-                          {liq && !liq.asientoId && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={<Trash2 size={14} />}
-                              disabled={eliminandoLiqId === liq.id}
-                              onClick={() => eliminarLiquidacion(t, liq)}
-                            >
-                              {eliminandoLiqId === liq.id ? 'Eliminando...' : 'Eliminar'}
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            icon={<Calculator size={14} />}
-                            disabled={!indice || calculando === t.id || Boolean(liq?.asientoId)}
-                            onClick={() => calcularLiquidacion(t.id)}
-                          >
-                            {calculando === t.id ? 'Calculando...' : liq ? 'Recalcular' : 'Calcular liquidación'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            </div>
           </div>
         )}
       </Card>
-
-      {trabajadores.length > 0 && (
-        <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 p-4">
-          <div>
-            <p className="font-semibold text-gray-800 text-sm">{totalCalculadas} de {trabajadores.length} liquidaciones calculadas este período</p>
-            <p className="text-xs text-gray-500">
-              {totalPendientesCentralizar} pendiente(s) de centralizar
-              {totalCentralizados > 0 ? ` · ${totalCentralizados} ya centralizada(s)` : ''} en la contabilidad.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {totalCentralizados > 0 && (
-              <Button variant="secondary" onClick={descentralizar} disabled={descentralizando} icon={<Undo2 size={16} />}>
-                {descentralizando ? 'Deshaciendo...' : 'Descentralizar'}
-              </Button>
-            )}
-            <Button onClick={centralizar} disabled={centralizando || totalPendientesCentralizar === 0} icon={<Landmark size={16} />}>
-              {centralizando ? 'Centralizando...' : `Centralizar ${periodo}`}
-            </Button>
-          </div>
-        </div>
-      )}
 
       {/* Modal: nuevo/editar trabajador */}
       <Modal isOpen={mostrarFormTrabajador} onClose={() => { setMostrarFormTrabajador(false); setEditandoTrabajadorId(null); }} title={editandoTrabajadorId ? 'Editar Trabajador' : 'Nuevo Trabajador'} size="lg" closeOnBackdrop={false}
