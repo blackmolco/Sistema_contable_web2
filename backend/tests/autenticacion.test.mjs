@@ -105,6 +105,13 @@ describe('Bloqueo por intentos fallidos', () => {
     expect(usuarios[0].bloqueadoHasta).toBeNull();
   });
 
+  it('el correo no distingue mayusculas ni espacios sobrantes', async () => {
+    expect((await login(CLAVE, '  Ana@Cliente.CL ')).status).toBe(200);
+    expect((await post('/api/auth/olvide-clave', { email: 'ANA@cliente.cl' })).status).toBe(200);
+    expect(correos).toHaveLength(1);
+    expect(correos[0].to).toBe(EMAIL);
+  });
+
   it('un correo inexistente responde igual que una contrasena mala (no revela cuentas)', async () => {
     const a = await login('x'.repeat(10), 'nadie@cliente.cl');
     const b = await login('x'.repeat(10));

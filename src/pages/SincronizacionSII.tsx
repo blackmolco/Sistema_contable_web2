@@ -368,16 +368,11 @@ export default function SincronizacionSII() {
   const [isSyncing, setIsSyncing]       = useState(false);
   const [syncStep, setSyncStep]         = useState(0);   // 0 = inactivo, 1-5 = paso activo
   const [syncResult, setSyncResult]     = useState<{ compras: number; ventas: number; docs: Array<{rut:string;nombre:string;total:number;tipo:'venta'|'compra'}>; esReal?: boolean } | null>(null);
-  const [backendStatus, setBackendStatus] = useState<'unknown'|'online'|'offline'>('unknown');
   const [nombreArchivo, setNombreArchivo] = useState('');
   const [historialImportaciones, setHistorialImportaciones] = useState<ImportacionSII[]>([]);
   const [revirtiendo, setRevirtiendo] = useState<string | null>(null);
 
-  // Verificar disponibilidad del backend al cargar
   useEffect(() => {
-    fetch('/api/health', { signal: AbortSignal.timeout(3000) })
-      .then(r => setBackendStatus(r.ok ? 'online' : 'offline'))
-      .catch(() => setBackendStatus('offline'));
     fetchImportacionesSII().then((historial) => {
       setHistorialImportaciones(historial);
       // El encabezado se muestra en todas las páginas. Al volver a abrir el
@@ -759,16 +754,10 @@ export default function SincronizacionSII() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Registro de Compras y Ventas — SII</h1>
           <p className="page-header-subtitle">
-            Importa el RCV descargado desde el portal SII o sincroniza con tu clave tributaria.
+            Importa el Registro de Compras y Ventas descargado desde el portal del SII.
           </p>
         </div>
         </div>
-        {backendStatus !== 'unknown' && (
-          <div className={`status-strip ${backendStatus === 'online' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
-            <span className={`h-2 w-2 rounded-full ${backendStatus === 'online' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            {backendStatus === 'online' ? 'Servicio conectado' : 'Trabajando sin conexión al servicio'}
-          </div>
-        )}
       </div>
 
       {/* Tabs */}

@@ -2,82 +2,9 @@ import React, { useMemo } from 'react';
 import { Bell, Calendar, CheckCircle2, AlertTriangle, Clock, XCircle } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { useApp } from '../context/AppContext';
-
-interface AlertaTributaria {
-  id: string;
-  titulo: string;
-  descripcion: string;
-  fechaVencimiento: Date;
-  categoria: 'sii' | 'prevision' | 'laboral' | 'municipal';
-  prioridad: 'alta' | 'media' | 'baja';
-}
+import { calendarioTributario, diasHasta } from '../utils/vencimientos';
 
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-
-function generarAlertas(anio: number, mes: number): AlertaTributaria[] {
-  // mes es 0-indexed
-  const m = mes;
-  const y = anio;
-  // Día 12 ó 20 dependiendo de si es contribuyente electrónico
-  const f29Dia = 20;
-  const alertas: AlertaTributaria[] = [
-    // F29 mes actual
-    {
-      id: `f29-${y}-${m}`,
-      titulo: 'Formulario 29 (IVA y PPM)',
-      descripcion: `Declaración y pago de IVA del mes ${MESES[m - 1]} ${y}. Contribuyentes electrónicos tienen plazo hasta el día ${f29Dia}.`,
-      fechaVencimiento: new Date(y, m, f29Dia),
-      categoria: 'sii',
-      prioridad: 'alta',
-    },
-    // Cotizaciones previsionales (día 13)
-    {
-      id: `previred-${y}-${m}`,
-      titulo: 'Pago Cotizaciones Previsionales (Previred)',
-      descripcion: `Plazo para pagar AFP, Salud y AFC de los trabajadores del mes ${MESES[m - 1]}. Vence el día 13.`,
-      fechaVencimiento: new Date(y, m, 13),
-      categoria: 'prevision',
-      prioridad: 'alta',
-    },
-    // Sueldos (último día hábil)
-    {
-      id: `sueldos-${y}-${m}`,
-      titulo: 'Pago de Remuneraciones',
-      descripcion: `Pago de sueldos líquidos del mes ${MESES[m - 1]}. Debe realizarse el último día hábil.`,
-      fechaVencimiento: new Date(y, m, 0), // último día del mes anterior
-      categoria: 'laboral',
-      prioridad: 'alta',
-    },
-    // Anticipo PPM (sólo si aplica - igual al F29)
-    {
-      id: `ppm-${y}-${m}`,
-      titulo: 'PPM (Pago Provisional Mensual)',
-      descripcion: `Pago del PPM correspondiente a los ingresos del mes anterior. Se declara junto al F29.`,
-      fechaVencimiento: new Date(y, m, f29Dia),
-      categoria: 'sii',
-      prioridad: 'media',
-    },
-    // Patente Municipal (semestral - enero y julio)
-    ...(m === 0 || m === 6 ? [{
-      id: `patente-${y}-${m}`,
-      titulo: 'Patente Municipal Semestral',
-      descripcion: `Vencimiento del pago de la Patente Comercial Municipal del semestre. Verificar con la municipalidad correspondiente.`,
-      fechaVencimiento: new Date(y, m, 31),
-      categoria: 'municipal' as const,
-      prioridad: 'media' as const,
-    }] : []),
-    // F22 - Operación Renta (abril)
-    ...(m === 3 ? [{
-      id: `f22-${y}`,
-      titulo: 'Operación Renta - Formulario 22',
-      descripcion: `Plazo para presentar la Declaración Anual de Renta del año tributario ${y}. Vence el 30 de Abril.`,
-      fechaVencimiento: new Date(y, 3, 30),
-      categoria: 'sii' as const,
-      prioridad: 'alta' as const,
-    }] : []),
-  ];
-  return alertas;
-}
 
 const categoriaBadge: Record<string, { label: string; color: string }> = {
   sii:       { label: 'SII',        color: 'bg-blue-100 text-blue-800' },
@@ -90,21 +17,13 @@ export default function AlertasTributarias() {
   const hoy = new Date();
   const { state } = useApp();
 
-  // Generar alertas para el mes actual y el siguiente
-  const alertasMesActual = useMemo(() => generarAlertas(hoy.getFullYear(), hoy.getMonth() + 1), []);
-  const alertasMesSiguiente = useMemo(() => {
-    const nextMonth = hoy.getMonth() + 2 > 12 ? 1 : hoy.getMonth() + 2;
-    const nextYear  = hoy.getMonth() + 2 > 12 ? hoy.getFullYear() + 1 : hoy.getFullYear();
-    return generarAlertas(nextYear, nextMonth);
-  }, []);
-
-  const todasAlertas = [...alertasMesActual, ...alertasMesSiguiente].sort(
-    (a, b) => a.fechaVencimiento.getTime() - b.fechaVencimiento.getTime()
-  );
+  // Lo que vence este mes y el siguiente.
+  const todasAlertas = calendarioTributario(hoy);
 
   const getEstado = (fecha: Date) => {
-    const diff = Math.ceil((fecha.getTime() - hoy.getTime()) / (1000 * 3600 * 24));
-    if (diff < 0)   return { label: 'VENCIDA',       color: 'text-red-700',    bg: 'bg-red-50 border-red-200',    icon: <XCircle   size={18} className="text-red-600"    /> };
+    const diff = diasHasta(fecha, hoy);
+    // El sistema no sabe si ya se declaró o pagó: no se afirma que esté vencido.
+    if (diff < 0)   return { label: 'Plazo cumplido', color: 'text-gray-600',  bg: 'bg-gray-50 border-gray-200',  icon: <XCircle   size={18} className="text-gray-400"   /> };
     if (diff === 0) return { label: 'HOY',            color: 'text-red-700',    bg: 'bg-red-50 border-red-200',    icon: <AlertTriangle size={18} className="text-red-600" /> };
     if (diff <= 5)  return { label: `${diff}d`,       color: 'text-amber-700',  bg: 'bg-amber-50 border-amber-200', icon: <AlertTriangle size={18} className="text-amber-500" /> };
     if (diff <= 15) return { label: `${diff}d`,       color: 'text-blue-700',   bg: 'bg-blue-50 border-blue-200',   icon: <Clock     size={18} className="text-blue-500"   /> };
@@ -117,10 +36,10 @@ export default function AlertasTributarias() {
     return true; // en un sistema real verificaríamos fecha fin contrato
   });
 
-  const vencenHoy     = todasAlertas.filter(a => { const d = Math.ceil((a.fechaVencimiento.getTime() - hoy.getTime())/(1000*3600*24)); return d >= 0 && d <= 0; });
-  const vencenSemana  = todasAlertas.filter(a => { const d = Math.ceil((a.fechaVencimiento.getTime() - hoy.getTime())/(1000*3600*24)); return d >= 1 && d <= 7; });
-  const proximas      = todasAlertas.filter(a => { const d = Math.ceil((a.fechaVencimiento.getTime() - hoy.getTime())/(1000*3600*24)); return d > 7; });
-  const vencidas      = todasAlertas.filter(a => a.fechaVencimiento < hoy && Math.ceil((a.fechaVencimiento.getTime() - hoy.getTime())/(1000*3600*24)) < 0);
+  const vencenHoy    = todasAlertas.filter(a => diasHasta(a.fechaVencimiento, hoy) === 0);
+  const vencenSemana = todasAlertas.filter(a => { const d = diasHasta(a.fechaVencimiento, hoy); return d >= 1 && d <= 7; });
+  const proximas     = todasAlertas.filter(a => diasHasta(a.fechaVencimiento, hoy) > 7);
+  const cumplidas    = todasAlertas.filter(a => diasHasta(a.fechaVencimiento, hoy) < 0);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -147,9 +66,9 @@ export default function AlertasTributarias() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className={`rounded-xl border-2 p-4 text-center ${vencidas.length > 0 ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-200'}`}>
-          <p className={`text-3xl font-black ${vencidas.length > 0 ? 'text-red-700' : 'text-gray-400'}`}>{vencidas.length}</p>
-          <p className="text-xs font-semibold text-gray-600 mt-1 uppercase">Vencidas</p>
+        <div className="rounded-xl border-2 p-4 text-center bg-gray-50 border-gray-200">
+          <p className="text-3xl font-black text-gray-600">{cumplidas.length}</p>
+          <p className="text-xs font-semibold text-gray-600 mt-1 uppercase">Plazo cumplido este mes</p>
         </div>
         <div className={`rounded-xl border-2 p-4 text-center ${vencenHoy.length > 0 ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-200'}`}>
           <p className={`text-3xl font-black ${vencenHoy.length > 0 ? 'text-red-700' : 'text-gray-400'}`}>{vencenHoy.length}</p>
@@ -171,6 +90,7 @@ export default function AlertasTributarias() {
           <Calendar size={18} className="text-gray-500" />
           Calendario de Vencimientos
         </h3>
+        <p className="-mt-2 mb-4 text-xs text-gray-500">Este mes y el siguiente. No consideran feriados ni indican si ya se declaró o pagó.</p>
         <div className="space-y-3">
           {todasAlertas.map(alerta => {
             const estado = getEstado(alerta.fechaVencimiento);

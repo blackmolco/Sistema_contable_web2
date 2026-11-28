@@ -24,7 +24,7 @@ const cambiarPasswordAdminSchema = z.object({
 
 const editarPerfilSchema = z.object({
     nombre: z.string().min(2).max(200).optional(),
-    email: z.string().email().optional(),
+    email: z.string().trim().email().transform(v => v.toLowerCase()).optional(),
 });
 
 const ROL_LABEL = { admin: 'Administrador', administrador: 'Administrador', supervisor: 'Supervisor', contador: 'Contador', usuario: 'Usuario' };

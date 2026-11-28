@@ -2,6 +2,7 @@
 import { AsientoContable, Cuenta } from '../types';
 import { formatCurrency } from './calculos';
 import { nombreMes } from './remuneraciones';
+import { diasHasta, fechaF29, fechaPrevired } from './vencimientos';
 
 export interface Vencimiento {
   nombre: string;
@@ -11,31 +12,22 @@ export interface Vencimiento {
 }
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const DIA_MS = 86_400_000;
 
-/**
- * Próximos plazos mensuales por internet: cotizaciones el día 13 (aunque sea
- * fin de semana) y F29 el día 20, que si cae sábado o domingo pasa al lunes.
- * No considera feriados.
- */
+/** Próximos plazos mensuales de cotizaciones y F29 (ver utils/vencimientos). */
 export function proximosVencimientos(hoy: Date, cantidad = 4): Vencimiento[] {
-  const inicio = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
   const lista: (Vencimiento & { orden: number })[] = [];
   for (let i = 0; i <= cantidad; i++) {
     const anio = hoy.getFullYear();
     const mes = hoy.getMonth() + i;
-    const anterior = new Date(Date.UTC(anio, mes - 1, 1));
-    const periodo = nombreMes(`${anterior.getUTCFullYear()}-${String(anterior.getUTCMonth() + 1).padStart(2, '0')}`).split(' ')[0];
+    const anterior = new Date(anio, mes - 1, 1);
+    const periodo = nombreMes(`${anterior.getFullYear()}-${String(anterior.getMonth() + 1).padStart(2, '0')}`).split(' ')[0];
     const agregar = (fecha: Date, nombre: string, tipo: Vencimiento['tipo']) => {
-      const dias = Math.round((fecha.getTime() - inicio) / DIA_MS);
+      const dias = diasHasta(fecha, hoy);
       if (dias < 0) return;
-      lista.push({ nombre, tipo, dias, orden: fecha.getTime(), fecha: `${fecha.getUTCDate()} ${MESES_CORTOS[fecha.getUTCMonth()]} ${fecha.getUTCFullYear()}` });
+      lista.push({ nombre, tipo, dias, orden: fecha.getTime(), fecha: `${fecha.getDate()} ${MESES_CORTOS[fecha.getMonth()]} ${fecha.getFullYear()}` });
     };
-    agregar(new Date(Date.UTC(anio, mes, 13)), `Cotizaciones Previred de ${periodo}`, 'previsional');
-    const f29 = new Date(Date.UTC(anio, mes, 20));
-    if (f29.getUTCDay() === 6) f29.setUTCDate(22);
-    if (f29.getUTCDay() === 0) f29.setUTCDate(21);
-    agregar(f29, `F29 de ${periodo}`, 'impuesto');
+    agregar(fechaPrevired(anio, mes), `Cotizaciones Previred de ${periodo}`, 'previsional');
+    agregar(fechaF29(anio, mes), `F29 de ${periodo}`, 'impuesto');
   }
   return lista.sort((a, b) => a.orden - b.orden).slice(0, cantidad).map(({ orden: _orden, ...v }) => v);
 }

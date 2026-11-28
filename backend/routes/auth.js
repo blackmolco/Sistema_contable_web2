@@ -16,14 +16,18 @@ const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
 const router = Router();
 
+// Los correos se guardan y se buscan en minusculas: quien escribe
+// "Ana@Cliente.cl" es la misma persona que "ana@cliente.cl".
+const correoSchema = z.string().trim().email('Email invalido').transform(v => v.toLowerCase());
+
 const authLoginSchema = z.object({
-    email: z.string().email('Email invalido'),
+    email: correoSchema,
     password: z.string().min(8, 'La contrasena debe tener al menos 8 caracteres'),
 });
 
 const authRegisterSchema = z.object({
     nombre: z.string().min(2, 'Nombre debe tener al menos 2 caracteres'),
-    email: z.string().email('Email invalido'),
+    email: correoSchema,
     password: z.string().min(8, 'La contrasena debe tener al menos 8 caracteres'),
     rut: z.string().optional().nullable(),
     rol: z.enum(['admin', 'supervisor', 'usuario', 'contador']).default('usuario'),
@@ -266,7 +270,7 @@ router.post('/change-password', authenticateToken, authLimiter, async (req, res)
     }
 });
 
-const olvideSchema = z.object({ email: z.string().email('Email invalido') });
+const olvideSchema = z.object({ email: correoSchema });
 const restablecerSchema = z.object({
     token: z.string().min(20).max(200),
     passwordNuevo: z.string().min(8, 'La contrasena nueva debe tener al menos 8 caracteres'),
