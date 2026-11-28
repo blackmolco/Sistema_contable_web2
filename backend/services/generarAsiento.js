@@ -245,7 +245,25 @@ async function lineasParaRemuneraciones(tx, empresaId, liquidaciones) {
     agregarPorTrabajador('remuneracionesPorPagar', (l) => l.sueldoLiquido, 'haber', 'pagar');
     agregarPorTrabajador('deudoresVarios', (l) => l.anticipos + l.prestamos + l.otrosDescuentos, 'haber', 'deudor');
 
+    cuadrarRedondeo(detalles, cuentasPorCodigo.remuneracionesGasto, liquidaciones.length);
+
     return detalles;
+}
+
+// Cada monto de una liquidacion se redondea por separado (imponible, Fonasa,
+// liquido...), asi que haberes - descuentos puede diferir del liquido en $1 y el
+// asiento quedaria descuadrado. Esa diferencia de redondeo se lleva al gasto de
+// remuneraciones; el liquido a pagar queda igual al de la liquidacion. Una
+// diferencia mayor no es redondeo: se rechaza en vez de contabilizarla.
+function cuadrarRedondeo(detalles, cuentaGasto, cantidadLiquidaciones) {
+    const suma = (lado) => detalles.reduce((total, d) => total + (d[lado] || 0), 0);
+    const diferencia = suma('haber') - suma('debe');
+    if (diferencia === 0) return;
+    const gasto = detalles.find(d => d.cuentaId === cuentaGasto?.id && d.debe > 0);
+    if (!gasto || Math.abs(diferencia) > cantidadLiquidaciones * 3) {
+        throw Object.assign(new Error(`La centralización no cuadra por $${Math.abs(diferencia)}: revise las liquidaciones del período.`), { status: 422 });
+    }
+    gasto.debe += diferencia;
 }
 
 module.exports = { CODIGOS, CODIGOS_REMUNERACIONES, CAMPO_CONFIG_POR_CONCEPTO, lineasParaDocumento, lineasParaHonorario, lineasParaRemuneraciones, crearAsiento };

@@ -342,3 +342,28 @@ describe('Centralizacion de remuneraciones', () => {
     expect(lineas.find(l => l.debe > 0 && l.cuentaCodigo === '9-99-999')).toBeTruthy();
   });
 });
+
+describe('Centralizacion: redondeo de la liquidacion', () => {
+  // Cada monto se redondea por separado: haberes 722.222 - Fonasa 49.856 =
+  // 672.366, pero el liquido calculado (sin redondear por partes) es 672.367.
+  const junio = (extra = {}) => conTrabajador({
+    totalImponible: 712_222, colacion: 5_000, movilizacion: 5_000, asignacionFamiliar: 0,
+    descuentoAFP: 0, descuentoSalud: 49_856, descuentoAFC: 0, descuentoImpuesto: 0,
+    anticipos: 0, prestamos: 0, otrosDescuentos: 0, sueldoLiquido: 672_367,
+    aporteSis: 0, aporteReformaPrevisional: 0, aporteMutual: 6_624, aporteAfcEmpresa: 0, ...extra,
+  }, 1);
+  const sumar = (lineas) => lineas.reduce((s, l) => ({ debe: s.debe + (l.debe || 0), haber: s.haber + (l.haber || 0) }), { debe: 0, haber: 0 });
+
+  it('la diferencia de $1 va al gasto: el asiento cuadra y el liquido no cambia', async () => {
+    const lineas = await lineasParaRemuneraciones(txFalso(), 'e1', [junio()]);
+    const t = sumar(lineas);
+    expect(t.debe).toBe(t.haber);
+    expect(lineas.find(l => l.cuentaCodigo === '5-02-001-0001').debe).toBe(722_223);
+    expect(lineas.find(l => l.cuentaCodigo === '2-01-003-0001').haber).toBe(672_367);
+  });
+
+  it('una diferencia que no es redondeo se rechaza en vez de contabilizarse', async () => {
+    await expect(lineasParaRemuneraciones(txFalso(), 'e1', [junio({ sueldoLiquido: 673_000 })]))
+      .rejects.toMatchObject({ status: 422 });
+  });
+});
