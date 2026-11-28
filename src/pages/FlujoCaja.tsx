@@ -1,5 +1,5 @@
 ﻿import React, { useState, useMemo } from 'react';
-import { Wallet, TrendingUp, TrendingDown, AlertTriangle, ChevronRight, Info } from 'lucide-react';
+import { TrendingUp, TrendingDown, AlertTriangle, ChevronRight, Info } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
 } from 'recharts';
@@ -112,9 +112,6 @@ export default function FlujoCaja() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <Wallet className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Flujo de Caja Proyectado</h1>
             <p className="text-sm text-gray-500 mt-1">Proyección basada en CxC y CxP pendientes</p>

@@ -9,6 +9,7 @@ import { leerEstadoImportacion } from '../../utils/estadoImportacion';
 import GlobalSearch from '../ui/GlobalSearch';
 
 interface HeaderProps {
+  sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onOpenSearch: () => void;
   onCloseSearch: () => void;
@@ -18,7 +19,7 @@ interface HeaderProps {
   onLogout: () => void;
 }
 
-export default function Header({ onToggleSidebar, onOpenSearch, onCloseSearch, isSearchOpen, darkMode, onToggleDarkMode, onLogout }: HeaderProps) {
+export default function Header({ sidebarCollapsed, onToggleSidebar, onOpenSearch, onCloseSearch, isSearchOpen, darkMode, onToggleDarkMode, onLogout }: HeaderProps) {
   const { state } = useApp();
   const empresaActiva = useAppStore((s) => s.empresaActiva);
   const usuario = ApiAuthService.getCurrentUser();
@@ -72,8 +73,7 @@ export default function Header({ onToggleSidebar, onOpenSearch, onCloseSearch, i
 
   return (
     <>
-      <header className="h-16 glass border-b border-gray-200/50 dark:border-gray-800/50 flex items-center justify-between px-4 lg:px-6 fixed top-0 right-0 left-[220px] z-30 transition-all duration-300"
-        style={{ left: state.sidebarCollapsed ? '70px' : '220px' }}
+      <header className={`h-16 glass border-b border-gray-200/50 dark:border-gray-800/50 flex items-center justify-between px-4 lg:px-6 fixed top-0 right-0 left-0 z-30 transition-all duration-300 ${sidebarCollapsed ? 'md:left-[70px]' : 'md:left-[220px]'}`}
       >
         <div className="flex items-center gap-4">
           <button

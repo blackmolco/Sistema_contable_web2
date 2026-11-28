@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Users, Save, Upload, XCircle } from 'lucide-react';
+import { Save, Upload, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Card, Badge } from '../components/ui/Cards';
 import { Button, SearchSelect, Textarea } from '../components/ui/FormElements';
@@ -112,9 +112,6 @@ export default function Proveedores() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <div className="p-3 bg-primary/10 rounded-lg">
-          <Users className="text-primary" size={24} />
-        </div>
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Proveedores</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">

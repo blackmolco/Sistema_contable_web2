@@ -197,7 +197,8 @@ export default function Login({ onLoginSuccess }: LoginProps) {
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <Input
               type="email"
-              placeholder="Email"
+              label="Correo"
+              placeholder="nombre@empresa.cl"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               leftIcon={<Mail size={18} />}
@@ -207,7 +208,8 @@ export default function Login({ onLoginSuccess }: LoginProps) {
             />
             <Input
               type="password"
-              placeholder="Contraseña"
+              label="Contraseña"
+              placeholder="Tu contraseña"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               leftIcon={<Lock size={18} />}

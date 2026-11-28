@@ -246,9 +246,6 @@ export default function CentralizacionLibros() {
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="p-3 bg-primary/10 rounded-lg">
-          <RefreshCw className="text-primary" size={24} />
-        </div>
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Centralización de Libros</h1>
           <p className="text-sm text-gray-500 mt-1">

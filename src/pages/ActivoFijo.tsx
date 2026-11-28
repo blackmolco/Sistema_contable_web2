@@ -417,9 +417,6 @@ export default function ActivoFijo() {
     <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <Package className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Control de Activo Fijo</h1>
             <p className="text-sm text-gray-500 mt-1">Depreciación financiera y tributaria en paralelo, por activo.</p>

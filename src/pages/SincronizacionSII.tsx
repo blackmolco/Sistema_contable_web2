@@ -833,7 +833,7 @@ export default function SincronizacionSII() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
                 {(['venta', 'compra', 'honorario'] as const).map(t => (
                   <button key={t} onClick={() => { setTipoArchivo(t); setFilasPreview([]); }}
-                    className={`py-3 rounded-xl border-2 font-semibold text-sm transition-all ${
+                    className={`flex min-h-[76px] flex-col items-center justify-center gap-1.5 px-2 py-3 text-center rounded-xl border-2 font-semibold text-sm leading-tight transition-all ${
                       tipoArchivo === t
                         ? t === 'venta'
                           ? 'border-primary bg-primary/5 text-primary'

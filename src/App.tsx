@@ -137,7 +137,8 @@ const PageLoader = () => (
 
 function AppContent() {
   useBackendKeepalive();
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
+  // En el celular el menu parte cerrado para no tapar la pantalla.
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(() => window.innerWidth < 768);
   const [darkMode, setDarkMode] = React.useState(() => {
     const stored = localStorage.getItem('dark-mode');
     return stored ? JSON.parse(stored) : window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -199,7 +200,6 @@ function AppContent() {
               fechaActualizacion: hoyStr,
             },
           });
-          showToast('success', 'Indicadores Actualizados', `UF: $${data.uf.valor} | UTM: $${data.utm.valor}`);
         }
       } catch (err) {
         console.error('Error al actualizar indicadores:', err);
@@ -249,6 +249,7 @@ function AppContent() {
         onLogout={handleLogout}
       />
       <Header
+        sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onOpenSearch={() => setIsSearchOpen(true)}
         onCloseSearch={() => setIsSearchOpen(false)}
@@ -259,15 +260,8 @@ function AppContent() {
       />
       <BackgroundActivityBanner />
 
-      <main
-        className="pt-16 min-h-screen transition-all duration-300"
-        style={{
-          marginLeft: typeof window !== 'undefined' && window.innerWidth < 768
-            ? 0
-            : sidebarCollapsed ? '70px' : '220px',
-        }}
-      >
-        <div className="p-6">
+      <main className={`pt-16 min-h-screen transition-all duration-300 ${sidebarCollapsed ? 'md:ml-[70px]' : 'md:ml-[220px]'}`}>
+        <div className="p-4 md:p-6">
           <ErrorBoundary moduleName="página">
             <Suspense fallback={<PageLoader />}>
               <PageTransition>

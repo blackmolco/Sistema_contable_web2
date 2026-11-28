@@ -197,9 +197,6 @@ export default function IngresoDocumento() {
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
       <div className="flex items-center gap-3">
-        <div className="p-3 bg-primary/10 rounded-lg">
-          <FileCheck className="text-primary" size={24} />
-        </div>
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Ingreso de Documentos</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">

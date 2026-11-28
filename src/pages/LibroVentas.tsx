@@ -270,6 +270,11 @@ export default function LibroVentas({ tipo }: LibroVentasProps) {
                 <td colSpan={10} className="px-4 py-12 text-center">
                   <FileText className="mx-auto text-gray-300 dark:text-gray-600 mb-3" size={48} />
                   <p className="text-gray-500 dark:text-gray-400">No hay documentos en este período</p>
+                  <p className="mt-1 mb-3 text-sm text-gray-500 dark:text-gray-400">Importa el registro desde el SII o ingresa el documento a mano.</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button onClick={() => navigate('/sincronizacion-sii')}>Importar desde el SII</Button>
+                    <Button variant="secondary" onClick={() => navigate('/ingreso-documento')}>Ingresar documento</Button>
+                  </div>
                 </td>
               </tr>
             ) : (

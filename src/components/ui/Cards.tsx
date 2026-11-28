@@ -150,7 +150,7 @@ export function KPICard({
     <div className={`card-modern group p-5 border-l-4 ${borderMap[variant]}`}>
       <div className="flex items-start justify-between">
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1 truncate">{title}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1 leading-snug">{title}</p>
           <p className={`cc-kpi-value text-3xl font-bold text-gray-900 dark:text-gray-100 mb-1 tracking-tight tnum ${hasMeaningfulNumber ? 'tabular-nums' : ''}`}>
             {displayValue}
           </p>

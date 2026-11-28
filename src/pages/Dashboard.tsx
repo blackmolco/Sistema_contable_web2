@@ -3,9 +3,7 @@ import {
   TrendingUp,
   ShoppingCart,
   FileText,
-  Sparkles,
   Settings,
-  GripVertical,
   Maximize2,
   Minimize2,
   X,
@@ -44,12 +42,13 @@ import { useTesoreriaStore } from '../stores';
 import { SIIService } from '../services/sii';
 import { useIndicadores } from '../hooks/useIndicadores';
 import { WidgetTareas, type Tarea } from '../components/dashboard/WidgetTareas';
-import { WidgetCalendario, type VencimientoTributario } from '../components/dashboard/WidgetCalendario';
-import { WidgetNotas, type NotaRapida, NOTA_COLORES } from '../components/dashboard/WidgetNotas';
-import { WidgetAlertas } from '../components/dashboard/WidgetAlertas';
+import { WidgetCalendario } from '../components/dashboard/WidgetCalendario';
+import { WidgetNotas, type NotaRapida } from '../components/dashboard/WidgetNotas';
+import { WidgetPendientes } from '../components/dashboard/WidgetPendientes';
 import { WidgetActividad } from '../components/dashboard/WidgetActividad';
 import { CHART_PALETTE } from '../utils/chartPalette';
 import { anioMesDe } from '../utils/periodo';
+import { proximosVencimientos } from '../utils/panelInicio';
 
 // Tipos para widgets configurables
 interface WidgetConfig {
@@ -63,17 +62,31 @@ interface WidgetConfig {
 
 const defaultWidgets: WidgetConfig[] = [
   { id: 'kpis', type: 'kpi', title: 'Indicadores Clave', visible: true, order: 0, size: 'large' },
-  { id: 'alerts', type: 'alerts', title: 'Alertas y Recordatorios', visible: true, order: 1, size: 'large' },
-  { id: 'tasks', type: 'tasks', title: 'Tareas Pendientes', visible: true, order: 2, size: 'medium' },
-  { id: 'calendar', type: 'calendar', title: 'Calendario Tributario', visible: true, order: 3, size: 'medium' },
-  { id: 'notes', type: 'notes', title: 'Notas Rapidas', visible: true, order: 4, size: 'small' },
-  { id: 'chart-line', type: 'chart', title: 'Evolucion Mensual', visible: true, order: 5, size: 'large' },
-  { id: 'chart-pie', type: 'chart', title: 'Distribucion de Gastos', visible: true, order: 6, size: 'medium' },
-  { id: 'chart-area', type: 'chart', title: 'Prediccion Flujo (IA)', visible: true, order: 7, size: 'medium' },
-  { id: 'chart-bar', type: 'chart', title: 'Comparativo Trimestral', visible: false, order: 8, size: 'medium' },
+  { id: 'alerts', type: 'alerts', title: 'Pendientes de la empresa', visible: true, order: 1, size: 'large' },
+  { id: 'tasks', type: 'tasks', title: 'Mis tareas', visible: true, order: 2, size: 'medium' },
+  { id: 'calendar', type: 'calendar', title: 'Próximos vencimientos', visible: true, order: 3, size: 'medium' },
+  { id: 'notes', type: 'notes', title: 'Notas rápidas', visible: true, order: 4, size: 'small' },
+  { id: 'chart-line', type: 'chart', title: 'Evolución mensual', visible: true, order: 5, size: 'large' },
+  { id: 'chart-pie', type: 'chart', title: 'Distribución de gastos', visible: true, order: 6, size: 'medium' },
+  { id: 'chart-area', type: 'chart', title: 'Proyección de flujo de caja', visible: true, order: 7, size: 'medium' },
+  { id: 'chart-bar', type: 'chart', title: 'Comparativo trimestral', visible: false, order: 8, size: 'medium' },
   { id: 'activity', type: 'activity', title: 'Actividad Reciente', visible: true, order: 9, size: 'medium' },
   { id: 'calculadora', type: 'calculator', title: 'Calculadora de Honorarios', visible: false, order: 99, size: 'medium' },
 ];
+
+// Notas y tareas que se precargaban como ejemplo: se quitan de lo ya guardado.
+const EJEMPLOS = new Set(['1|Revisar borrador F29', '2|Revisar documentos pendientes', '3|Revisar libro de ventas', '1|Revisar cotizacion AFP Capital', '2|LLamar a contador por tema F29']);
+
+function sinEjemplos<T extends { id: string }>(clave: string, texto: (x: T) => string): T[] {
+  try {
+    const guardado = JSON.parse(localStorage.getItem(clave) || '[]') as T[];
+    return guardado.filter((x) => !EJEMPLOS.has(`${x.id}|${texto(x)}`));
+  } catch {
+    return [];
+  }
+}
+
+const BOTON_WIDGET = 'flex h-8 w-8 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-700';
 
 // Componente de widget redimensionable
 const DraggableWidget = React.memo(function DraggableWidget({
@@ -101,47 +114,24 @@ const DraggableWidget = React.memo(function DraggableWidget({
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
         <div className="flex items-center gap-2">
-          <GripVertical size={14} className="text-gray-400 cursor-move animate-pulse" />
           <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">{widget.title}</h3>
-          {widget.type === 'chart' && widget.id === 'chart-area' && (
-            <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-xs rounded-full font-bold">
-              <Sparkles size={10} />
-              IA
-            </span>
-          )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-0.5">
           {!isFirst && (
-            <button
-              onClick={() => onMove?.('up')}
-              className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded text-gray-500 dark:text-gray-400 transition-colors"
-              title="Mover hacia arriba"
-            >
-              <ArrowUp size={13} />
+            <button type="button" onClick={() => onMove?.('up')} className={BOTON_WIDGET} title="Mover hacia arriba" aria-label={`Subir ${widget.title}`}>
+              <ArrowUp size={14} />
             </button>
           )}
           {!isLast && (
-            <button
-              onClick={() => onMove?.('down')}
-              className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded text-gray-500 dark:text-gray-400 transition-colors"
-              title="Mover hacia abajo"
-            >
-              <ArrowDown size={13} />
+            <button type="button" onClick={() => onMove?.('down')} className={BOTON_WIDGET} title="Mover hacia abajo" aria-label={`Bajar ${widget.title}`}>
+              <ArrowDown size={14} />
             </button>
           )}
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded text-gray-500 dark:text-gray-400 transition-colors"
-            title={isExpanded ? 'Minimizar' : 'Maximizar'}
-          >
-            {isExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          <button type="button" onClick={() => setIsExpanded(!isExpanded)} className={BOTON_WIDGET} title={isExpanded ? 'Minimizar' : 'Maximizar'} aria-label={`${isExpanded ? 'Minimizar' : 'Maximizar'} ${widget.title}`}>
+            {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
-          <button
-            onClick={() => onRemove(widget.id)}
-            className="p-1 hover:bg-red-100 dark:hover:bg-red-950/40 rounded text-gray-400 hover:text-red-500 transition-colors"
-            title="Ocultar widget"
-          >
-            <X size={13} />
+          <button type="button" onClick={() => onRemove(widget.id)} className={BOTON_WIDGET} title="Ocultar" aria-label={`Ocultar ${widget.title}`}>
+            <X size={14} />
           </button>
         </div>
       </div>
@@ -169,22 +159,8 @@ export default function Dashboard() {
   const periodoAnteriorKey = `${periodoAnterior.getFullYear()}-${String(periodoAnterior.getMonth() + 1).padStart(2, '0')}`;
   const { indicadores, loading: loadingIndicadores } = useIndicadores();
 
-  const [tareas, setTareas] = useState<Tarea[]>(() => {
-    const saved = localStorage.getItem('dashboard_tareas');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', titulo: 'Revisar borrador F29', descripcion: `Validar IVA del periodo ${periodoDashboard}`, prioridad: 'alta', fechaVencimiento: '', completada: false, modulo: 'f29' },
-      { id: '2', titulo: 'Revisar documentos pendientes', descripcion: 'Confirmar facturas de compra y pagos', prioridad: 'alta', fechaVencimiento: '', completada: false, modulo: 'cuenta-corriente' },
-      { id: '3', titulo: 'Revisar libro de ventas', descripcion: `Verificar el periodo ${periodoDashboard}`, prioridad: 'media', fechaVencimiento: '', completada: false, modulo: 'libro-ventas' },
-    ];
-  });
-
-  const [notas, setNotas] = useState<NotaRapida[]>(() => {
-    const saved = localStorage.getItem('dashboard_notas');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', contenido: 'Revisar cotizacion AFP Capital', color: '#fef3c7', fecha: new Date().toISOString() },
-      { id: '2', contenido: 'LLamar a contador por tema F29', color: '#dbeafe', fecha: new Date().toISOString() },
-    ];
-  });
+  const [tareas, setTareas] = useState<Tarea[]>(() => sinEjemplos<Tarea>('dashboard_tareas', t => t.titulo));
+  const [notas, setNotas] = useState<NotaRapida[]>(() => sinEjemplos<NotaRapida>('dashboard_notas', n => n.contenido));
 
   const [newTarea, setNewTarea] = useState('');
   const [newNota, setNewNota] = useState('');
@@ -235,19 +211,15 @@ export default function Dashboard() {
     () => tareas.filter(t => !t.completada).sort((a, b) => a.prioridad === 'alta' ? -1 : 1),
     [tareas]
   );
-  const vencimientosProximos = [
-    { nombre: 'IVA Mayo', fecha: '20 May 2026', dias: 8, tipo: 'impuesto' },
-    { nombre: 'PPM Mayo', fecha: '20 May 2026', dias: 8, tipo: 'impuesto' },
-    { nombre: 'Imposiciones', fecha: '22 May 2026', dias: 10, tipo: 'previsional' },
-    { nombre: 'F29 Borrador', fecha: '20 May 2026', dias: 8, tipo: 'sii' },
-    { nombre: 'Libro Ventas', fecha: '25 May 2026', dias: 13, tipo: 'contabilidad' },
-    { nombre: 'Declaracion Jurada', fecha: '30 Jun 2026', dias: 49, tipo: 'sii' },
-  ];
+  const vencimientosProximos = proximosVencimientos(new Date());
 
   // Estado para widgets configurables
   const [widgets, setWidgets] = useState<WidgetConfig[]>(() => {
     const saved = localStorage.getItem('dashboard_widgets');
-    return saved ? JSON.parse(saved) : defaultWidgets;
+    if (!saved) return defaultWidgets;
+    // Se respeta orden y visibilidad; los nombres siempre son los vigentes.
+    const guardados = JSON.parse(saved) as WidgetConfig[];
+    return guardados.map(w => ({ ...w, title: defaultWidgets.find(x => x.id === w.id)?.title ?? w.title }));
   });
   const [showSettings, setShowSettings] = useState(false);
 
@@ -424,21 +396,12 @@ export default function Dashboard() {
     });
   }, [state.documentos, state.asientos, anioDashboard, esCuentaGasto]);
 
-  // ========== PREDICCIONES IA ==========
-  const proyeccionIA = useMemo(() => {
-    const proyeccion = useTesoreriaStore.getState().proyectarFlujo(30);
-    return proyeccion.map((p, i) => ({
-      dia: `Día ${(p as { dia?: number }).dia || (i + 1)}`,
-      proyectado: p.saldo,
-      // La proyección se mantiene determinista mientras no existan datos
-      // suficientes para un modelo real; evita que el Dashboard cambie al
-      // refrescar sin que haya ocurrido una operación contable.
-      prediccion: p.saldo,
-    }));
-  }, []);
-
-  const alertasIA = useMemo(() => useTesoreriaStore.getState().detectarAnomalias(), []);
-  const sugerenciasIA = useMemo(() => useTesoreriaStore.getState().obtenerSugerencias(), []);
+  // Proyeccion simple desde los movimientos registrados en Tesoreria.
+  const proyeccion = useMemo(() => useTesoreriaStore.getState().proyectarFlujo(30).map((p, i) => ({
+    dia: `Día ${(p as { dia?: number }).dia || (i + 1)}`,
+    proyectado: p.saldo,
+  })), []);
+  const hayProyeccion = proyeccion.some(p => p.proyectado !== 0);
 
   // ========== ACTIVIDAD RECIENTE DESDE ESTADO REAL ==========
   const ultimosDocumentos = useMemo(
@@ -547,7 +510,7 @@ export default function Dashboard() {
               <div className="h-64 flex items-center justify-center text-gray-500">
                 <div className="text-center">
                   <BarChart3 size={40} className="mx-auto mb-3 text-gray-300" />
-                  <p className="text-sm">Registre facturas o asientos para ver los graficos</p>
+                  <p className="text-sm">Registra facturas o comprobantes para ver el gráfico</p>
                 </div>
               </div>
             );
@@ -596,8 +559,8 @@ export default function Dashboard() {
             );
           }
           return (
-            <div className="h-48">
-              <ResponsiveContainer width="100%" height="100%">
+            <div>
+              <ResponsiveContainer width="100%" height={160}>
                 <PieChart>
                   <Pie
                     data={datosDistribucion}
@@ -628,16 +591,19 @@ export default function Dashboard() {
         }
 
         if (widget.id === 'chart-area') {
+          if (!hayProyeccion) {
+            return (
+              <div className="flex h-64 flex-col items-center justify-center gap-3 text-center text-gray-500">
+                <BarChart3 size={32} className="text-gray-300" />
+                <p className="text-sm">Aún no hay movimientos para proyectar.</p>
+                <button type="button" onClick={() => navigate('/tesoreria')} className="min-h-[32px] text-sm font-semibold text-primary hover:underline dark:text-blue-300">Registrar en Tesorería</button>
+              </div>
+            );
+          }
           return (
             <div className="h-64">
-              <div className="mb-2 px-3 py-1.5 bg-emerald-50 rounded-lg inline-flex items-center gap-2">
-                <Sparkles size={14} className="text-emerald-600" />
-                <span className="text-xs text-emerald-700">
-                  Predicción basada en patrones históricos y tendencias
-                </span>
-              </div>
-              <ResponsiveContainer width="100%" height="85%">
-                <AreaChart data={proyeccionIA}>
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={proyeccion}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                   <XAxis dataKey="dia" stroke="#6B7280" fontSize={10} />
                   <YAxis
@@ -663,15 +629,6 @@ export default function Dashboard() {
                     fill={`${CHART_PALETTE.proyectado}20`}
                     strokeWidth={2}
                     name="Proyectado"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="prediccion"
-                    stroke={CHART_PALETTE.prediccion}
-                    fill={`${CHART_PALETTE.prediccion}20`}
-                    strokeWidth={2}
-                    strokeDasharray="5 5"
-                    name="Predicción IA"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -723,7 +680,7 @@ export default function Dashboard() {
         return null;
 
       case 'alerts':
-        return <WidgetAlertas alertasIA={alertasIA} sugerenciasIA={sugerenciasIA} />;
+        return <WidgetPendientes />;
 
       case 'activity':
         return (
@@ -778,7 +735,7 @@ export default function Dashboard() {
 
       {/* Settings Panel */}
       {showSettings && (
-        <Card title="Configurar Widgets">
+        <Card title="Elegir qué mostrar">
           <div className="space-y-3">
             {widgets.map((widget) => (
               <div
@@ -793,12 +750,6 @@ export default function Dashboard() {
                     className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
                   />
                   <span className="text-sm text-gray-700">{widget.title}</span>
-                  {widget.id === 'chart-area' && (
-                    <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs rounded-full">
-                      <Sparkles size={10} />
-                      IA
-                    </span>
-                  )}
                 </div>
               </div>
             ))}

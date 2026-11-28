@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Landmark, Upload, Plus, Save } from 'lucide-react';
+import { Upload, Plus, Save } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { Button, Input } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
@@ -141,7 +141,6 @@ export default function IndicadoresPrevired() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-xl"><Landmark size={22} className="text-primary" /></div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Indicadores Previred</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">Valores del mes con que se calculan las liquidaciones. Sirven para todas las empresas.</p>

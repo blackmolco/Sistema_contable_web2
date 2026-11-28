@@ -318,9 +318,6 @@ export default function AuditLog() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 dark:bg-[#1e3a5f]/30 rounded-xl">
-            <History className="text-primary dark:text-indigo-400" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Historial de Auditoría</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Log inmutable de cambios y verificación de integridad transaccional.</p>

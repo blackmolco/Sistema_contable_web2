@@ -104,9 +104,6 @@ export default function LibroDiario() {
       {/* Header */}
       <div className="page-header no-print">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <Book className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Libro Diario</h1>
             <p className="page-header-subtitle">

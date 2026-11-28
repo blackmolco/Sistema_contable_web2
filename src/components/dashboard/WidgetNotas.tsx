@@ -28,7 +28,10 @@ export function WidgetNotas({ notas, notaColor, setNotaColor, newNota, setNewNot
           <button
             key={c}
             onClick={() => setNotaColor(c)}
-            className={`w-5 h-5 rounded-full transition-transform ${notaColor === c ? 'scale-125 ring-2 ring-gray-400' : ''}`}
+            type="button"
+            aria-label={`Color de nota ${NOTA_COLORES.indexOf(c) + 1}`}
+            aria-pressed={notaColor === c}
+            className={`w-6 h-6 rounded-full transition-transform ${notaColor === c ? 'scale-125 ring-2 ring-gray-400' : ''}`}
             style={{ backgroundColor: c }}
           />
         ))}
@@ -40,9 +43,10 @@ export function WidgetNotas({ notas, notaColor, setNotaColor, newNota, setNewNot
           onChange={e => setNewNota(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && addNota()}
           placeholder="Nueva nota..."
+          aria-label="Texto de la nueva nota"
           className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
         />
-        <button onClick={addNota} className="px-3 py-1.5 bg-primary text-white rounded-lg text-sm hover:bg-primary/90">
+        <button type="button" onClick={addNota} aria-label="Guardar nota" className="px-3 py-1.5 bg-primary text-white rounded-lg text-sm hover:bg-primary/90">
           <Plus size={14} />
         </button>
       </div>
@@ -53,15 +57,17 @@ export function WidgetNotas({ notas, notaColor, setNotaColor, newNota, setNewNot
             className="p-3 rounded-lg relative group"
             style={{ backgroundColor: nota.color }}
           >
-            <p className="text-sm text-gray-800 pr-6">{nota.contenido}</p>
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="text-sm pr-8" style={{ color: '#1f2937' }}>{nota.contenido}</p>
+            <p className="text-xs mt-1" style={{ color: '#4b5563' }}>
               {new Date(nota.fecha).toLocaleDateString('es-CL')}
             </p>
             <button
               onClick={() => deleteNota(nota.id)}
-              className="absolute top-2 right-2 p-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/50 rounded"
+              type="button"
+              aria-label="Eliminar nota"
+              className="absolute top-1 right-1 flex h-8 w-8 items-center justify-center rounded hover:bg-black/5"
             >
-              <X size={12} className="text-gray-500" />
+              <X size={14} color="#4b5563" />
             </button>
           </div>
         ))}

@@ -60,7 +60,7 @@ export default function Papelera() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><div className="mb-2 inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300"><ShieldCheck size={14} /> Trazabilidad protegida</div><h1 className="font-display text-3xl font-bold text-gray-900 dark:text-white">Papelera y anulados</h1><p className="mt-1 text-sm text-gray-500">Revisa registros anulados y restáuralos cuando corresponda.</p></div>
+        <div><div className="mb-2 inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300"><ShieldCheck size={14} /> Trazabilidad protegida</div><h1 className="font-display text-2xl font-bold text-gray-900 dark:text-white">Papelera y anulados</h1><p className="mt-1 text-sm text-gray-500">Revisa registros anulados y restáuralos cuando corresponda.</p></div>
         <div className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:bg-amber-950/20 dark:text-amber-300"><strong>{items.length}</strong> registro(s) en papelera</div>
       </div>
       <Card>

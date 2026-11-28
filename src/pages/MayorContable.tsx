@@ -154,9 +154,6 @@ export default function MayorContable() {
       {/* Header */}
       <div className="page-header no-print">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <BookOpen className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Libro Mayor</h1>
             <p className="text-sm text-gray-500 mt-1">
@@ -341,7 +338,7 @@ export default function MayorContable() {
                       ) : (
                         movimientosMayor.map((mov, idx) => (
                           <tr key={idx} className="odd:bg-gray-50/50 dark:odd:bg-gray-800/30 hover:bg-blue-50 dark:hover:bg-gray-700/50">
-                            <td className="py-2 px-4 text-xs text-gray-600 dark:text-gray-300">{formatDate(mov.fecha)}</td>
+                            <td className="whitespace-nowrap py-2 px-4 text-xs text-gray-600 dark:text-gray-300">{formatDate(mov.fecha)}</td>
                             <td className="py-2 px-4 font-data text-xs text-primary dark:text-blue-400 font-bold">
                               #{mov.numeroAsiento}
                             </td>

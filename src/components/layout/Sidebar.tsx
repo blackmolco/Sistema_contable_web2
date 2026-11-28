@@ -115,7 +115,8 @@ const menuCategories = [
 // Índice path → item, para resolver favoritos
 const ALL_ITEMS = menuCategories.flatMap(c => c.items);
 
-const LS_CATEGORIAS = 'sidebar_categorias_abiertas';
+// v2: por defecto solo abre Principal y la seccion en uso, para que el menu quepa.
+const LS_CATEGORIAS = 'sidebar_categorias_abiertas_v2';
 const LS_FAVORITOS = 'sidebar_favoritos';
 
 function loadJSON<T>(key: string, fallback: T): T {
@@ -160,7 +161,7 @@ export default function Sidebar({ collapsed, onToggle, onLogout }: SidebarProps)
 
   // ── Categorías colapsables (persistidas) ───────────────────────────────
   const [openCategories, setOpenCategories] = React.useState<Record<string, boolean>>(() =>
-    loadJSON<Record<string, boolean>>(LS_CATEGORIAS, Object.fromEntries(menuCategories.map(c => [c.title, true])))
+    loadJSON<Record<string, boolean>>(LS_CATEGORIAS, Object.fromEntries(menuCategories.map(c => [c.title, c.title === 'Principal'])))
   );
 
   React.useEffect(() => {
@@ -169,10 +170,15 @@ export default function Sidebar({ collapsed, onToggle, onLogout }: SidebarProps)
 
   // Auto-expandir la categoría que contiene la ruta activa
   React.useEffect(() => {
+    // En el celular, elegir una pantalla cierra el menu.
+    if (window.innerWidth < 768 && !collapsed) onToggle();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
+
+  // Al cambiar de pantalla quedan abiertas Principal y la seccion en uso.
+  React.useEffect(() => {
     const cat = menuCategories.find(c => c.items.some(i => isActive(i.path)));
-    if (cat && !openCategories[cat.title]) {
-      setOpenCategories(prev => ({ ...prev, [cat.title]: true }));
-    }
+    if (cat) setOpenCategories({ Principal: true, [cat.title]: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
@@ -318,7 +324,7 @@ export default function Sidebar({ collapsed, onToggle, onLogout }: SidebarProps)
           )}
 
           {categoriasVisibles.map((category) => {
-            const isOpen = collapsed ? true : (openCategories[category.title] ?? true);
+            const isOpen = collapsed ? true : (openCategories[category.title] ?? false);
             const categoryColor = isLight ? (CATEGORY_COLORS[category.title] ?? 'var(--accent-color)') : undefined;
             return (
               <div key={category.title}>

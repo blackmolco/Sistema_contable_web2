@@ -411,3 +411,48 @@ html { font-size: calc(16px * var(--font-scale, 1)); }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Modo oscuro: respaldo para elementos sin variante propia ─────────────
+   Muchas pantallas solo definen colores claros. Estas reglas actuan unicamente
+   cuando el elemento no declara su color oscuro (dark:...). Se usan selectores
+   [class~=] a proposito: escritas como clases, cada @apply de Tailwind
+   copiaria la regla a otros componentes. */
+.dark [class~="bg-white"]:not([class*="dark:bg-"]) { background-color: rgb(17 24 39); }
+.dark [class~="bg-gray-50"]:not([class*="dark:bg-"]) { background-color: rgb(31 41 55 / 0.55); }
+.dark [class~="bg-gray-100"]:not([class*="dark:bg-"]) { background-color: rgb(31 41 55); }
+.dark :is([class~="bg-gray-50/30"], [class~="bg-gray-50/50"], [class~="bg-gray-50/55"], [class~="bg-gray-50/80"], [class~="bg-gray-100/55"], [class~="bg-gray-100/60"], [class~="bg-white/60"], [class~="bg-white/80"]):not([class*="dark:bg-"]) { background-color: rgb(31 41 55 / 0.45); }
+.dark [class~="hover:bg-gray-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-gray-100"]:not([class*="dark:hover:bg-"]):hover { background-color: rgb(31 41 55); }
+.dark :is([class~="text-gray-900"], [class~="text-gray-800"]):not([class*="dark:text-"]) { color: rgb(243 244 246); }
+.dark [class~="text-gray-700"]:not([class*="dark:text-"]) { color: rgb(209 213 219); }
+.dark :is([class~="text-gray-600"], [class~="text-gray-500"]):not([class*="dark:text-"]) { color: rgb(156 163 175); }
+.dark [class~="text-primary"]:not([class*="dark:text-"]) { color: rgb(147 197 253); }
+.dark [class~="border-primary"]:not([class*="dark:border-"]) { border-color: rgb(96 165 250 / 0.6); }
+.dark :is([class~="border-gray-100"], [class~="border-gray-200"], [class~="border-gray-300"]):not([class*="dark:border-"]) { border-color: rgb(55 65 81); }
+.dark [class~="divide-gray-100"]:not([class*="dark:divide-"]) > * + *,
+.dark [class~="divide-gray-50"]:not([class*="dark:divide-"]) > * + * { border-color: rgb(55 65 81); }
+.dark :is([class~="bg-amber-50"]):not([class*="dark:bg-"]) { background-color: rgb(120 53 15 / 0.25); }
+.dark :is([class~="bg-emerald-50"], [class~="bg-green-50"]):not([class*="dark:bg-"]) { background-color: rgb(6 78 59 / 0.3); }
+.dark :is([class~="bg-blue-50"]):not([class*="dark:bg-"]) { background-color: rgb(30 58 138 / 0.3); }
+.dark :is([class~="bg-red-50"]):not([class*="dark:bg-"]) { background-color: rgb(127 29 29 / 0.3); }
+.dark :is([class~="bg-purple-50"], [class~="bg-violet-50"]):not([class*="dark:bg-"]) { background-color: rgb(76 29 149 / 0.3); }
+.dark :is([class~="text-amber-700"], [class~="text-amber-800"], [class~="text-amber-900"]):not([class*="dark:text-"]) { color: rgb(253 230 138); }
+.dark :is([class~="text-emerald-700"], [class~="text-emerald-800"], [class~="text-emerald-900"]):not([class*="dark:text-"]) { color: rgb(167 243 208); }
+.dark :is([class~="text-blue-700"], [class~="text-blue-800"], [class~="text-blue-900"]):not([class*="dark:text-"]) { color: rgb(191 219 254); }
+.dark :is([class~="text-red-700"], [class~="text-red-800"], [class~="text-red-900"]):not([class*="dark:text-"]) { color: rgb(254 202 202); }
+.dark :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea):not([class*="dark:bg-"]) {
+  background-color: rgb(31 41 55);
+  border-color: rgb(75 85 99);
+  color: rgb(243 244 246);
+  color-scheme: dark;
+}
+.dark :is(input, select, textarea):disabled:not([class*="dark:"]) { color: rgb(156 163 175); }
+.dark :is([class~="bg-amber-100"]):not([class*="dark:bg-"]) { background-color: rgb(120 53 15 / 0.5); }
+.dark :is([class~="bg-emerald-100"], [class~="bg-green-100"]):not([class*="dark:bg-"]) { background-color: rgb(6 78 59 / 0.6); }
+.dark :is([class~="bg-blue-100"]):not([class*="dark:bg-"]) { background-color: rgb(30 58 138 / 0.55); }
+.dark :is([class~="bg-red-100"]):not([class*="dark:bg-"]) { background-color: rgb(127 29 29 / 0.55); }
+.dark .ledger-table tbody tr:nth-child(even),
+.dark .ledger-report-table tbody tr:nth-child(even) { background-color: rgb(31 41 55 / 0.5); }
+.dark .ledger-table tbody tr:hover,
+.dark .ledger-report-table tbody tr:hover { background-color: rgb(55 65 81 / 0.6); }
+

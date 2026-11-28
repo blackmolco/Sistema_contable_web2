@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { FileSpreadsheet, Info, AlertCircle, CheckCircle, Printer, RefreshCw } from 'lucide-react';
+import { Info, AlertCircle, CheckCircle, Printer, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Card } from '../components/ui/Cards';
 import { Button, Input, Select } from '../components/ui/FormElements';
@@ -294,9 +294,6 @@ export default function F22() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <FileSpreadsheet className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Operación Renta F22 y DDJJ</h1>
             <p className="text-sm text-gray-500 mt-1">Gestión del Impuesto de Primera Categoría y Declaraciones Juradas del SII</p>

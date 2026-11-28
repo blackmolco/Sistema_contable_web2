@@ -220,7 +220,7 @@ export default function CentroControl() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"><Activity size={14} /> Centro de control</div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-gray-900 dark:text-white">Estado contable de la empresa</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900 dark:text-white">Estado contable de la empresa</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Una vista única para detectar pendientes, revisar riesgos y continuar el trabajo.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

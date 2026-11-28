@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Wallet, Plus, Save, Calculator, ChevronDown, ChevronUp, CheckCircle2, Pencil, Trash2, Search, History, FileDown, Settings } from 'lucide-react';
+import { Plus, Save, Calculator, ChevronDown, ChevronUp, CheckCircle2, Pencil, Trash2, Search, History, FileDown, Settings } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { Button, Input, SearchSelect } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
@@ -565,9 +565,6 @@ export default function Remuneraciones() {
     <div className="space-y-4 max-w-6xl mx-auto">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
-            <Wallet className="text-primary" size={24} />
-          </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Remuneraciones</h1>
             <p className="text-sm text-gray-500 mt-1 dark:text-gray-400">Liquida los sueldos del mes, contabilízalos y registra el pago.</p>

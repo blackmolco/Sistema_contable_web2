@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CreditCard, ExternalLink, History, ListChecks, WalletCards } from 'lucide-react';
+import { ExternalLink, History, ListChecks, WalletCards } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useAppStore } from '../stores/appStore';
@@ -274,9 +274,6 @@ export default function CuentaCorriente() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <div className="p-3 bg-primary/10 rounded-lg">
-          <CreditCard className="text-primary" size={24} />
-        </div>
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Cuenta Corriente</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -375,6 +372,7 @@ export default function CuentaCorriente() {
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-gray-500 dark:text-gray-400">
                     No hay documentos {soloPendientes ? 'pendientes' : ''} para este filtro.
+                    <span className="mt-1 block text-xs">Aparecen al contabilizar documentos, honorarios o remuneraciones.</span>
                   </td>
                 </tr>
               ) : (
