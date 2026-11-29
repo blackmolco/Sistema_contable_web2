@@ -52,9 +52,16 @@ export function pendientesEmpresa({ asientos, cuentas, periodo, indicadoresCarga
   liquidacionesSinContabilizar: number | null;
 }): Pendiente[] {
   const lista: Pendiente[] = [];
-  const porAprobar = asientos.filter((a) => a.estado === 'pendiente').length;
-  if (porAprobar > 0) {
-    lista.push({ id: 'comprobantes', titulo: `${porAprobar} comprobante(s) pendiente(s)`, detalle: 'Falta revisarlos y contabilizarlos.', destino: '/asientos', accion: 'Ver comprobantes' });
+  const porAprobar = asientos.filter((a) => a.estado === 'pendiente');
+  if (porAprobar.length > 0) {
+    const meses = porAprobar.map((a) => String(a.fecha).slice(0, 7)).sort();
+    const desde = nombreMes(meses[0]);
+    const hasta = nombreMes(meses[meses.length - 1]);
+    lista.push({
+      id: 'comprobantes', titulo: `${porAprobar.length} comprobante(s) pendiente(s)`,
+      detalle: `De ${desde === hasta ? desde : `${desde} a ${hasta}`}. Falta revisarlos y contabilizarlos.`,
+      destino: '/asientos?estado=pendiente', accion: 'Ver comprobantes',
+    });
   }
   if (indicadoresCargados === false) {
     lista.push({ id: 'indicadores', titulo: `Faltan los indicadores Previred de ${nombreMes(periodo)}`, detalle: 'Son necesarios para calcular las liquidaciones del mes.', destino: '/indicadores-previred', accion: 'Ver indicadores' });

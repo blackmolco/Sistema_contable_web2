@@ -31,6 +31,7 @@ export default function AsientosContables() {
   if (!aniosDisponibles.includes(anioActual)) aniosDisponibles.unshift(anioActual);
   const [anioFiltro, setAnioFiltro] = useState(String(anioActual));
   const [mesFiltro, setMesFiltro] = useState(String(new Date().getMonth() + 1));
+  const [estadoFiltro, setEstadoFiltro] = useState('todos');
   const [showModal, setShowModal] = useState(false);
   const [editingAsiento, setEditingAsiento] = useState<AsientoContable | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -77,6 +78,28 @@ export default function AsientosContables() {
     else setAsientoConsultado(asiento);
   }, [asientoIdEnlace, modoEnlace, asientoConsultado, state.asientos]);
 
+  // "Ver comprobantes" del panel de inicio llega con ?estado=pendiente: se
+  // muestran los de todos los meses, no solo los del mes en curso.
+  const estadoEnlace = searchParams.get('estado');
+  useEffect(() => {
+    if (estadoEnlace !== 'pendiente') return;
+    setEstadoFiltro('pendiente');
+    setAnioFiltro('todos');
+    setMesFiltro('todos');
+    const siguientes = new URLSearchParams(searchParams);
+    siguientes.delete('estado');
+    setSearchParams(siguientes, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estadoEnlace]);
+
+  const verTodos = () => {
+    setAnioFiltro('todos');
+    setMesFiltro('todos');
+    setEstadoFiltro('todos');
+    setNumeroBusqueda('');
+    setGlosaBusqueda('');
+  };
+
   // "Registrar pago" en Remuneraciones llega con ?nuevo=1.
   const pideNuevo = searchParams.get('nuevo') === '1';
   useEffect(() => {
@@ -107,11 +130,12 @@ export default function AsientosContables() {
   // Filtrar asientos
   const asientosFiltrados = (state.asientos ?? []).filter((a) => {
     const periodo = anioMesDe(a.fecha); // por texto: new Date() corre el dia 1 al mes anterior
-    const coincideAnio = String(periodo?.anio) === anioFiltro;
+    const coincideAnio = anioFiltro === 'todos' || String(periodo?.anio) === anioFiltro;
+    const coincideEstado = estadoFiltro === 'todos' || a.estado === estadoFiltro;
     const coincideMes = mesFiltro === 'todos' || String(periodo?.mes) === mesFiltro;
     const coincideNumero = numeroBusqueda === '' || a.numero.toString().includes(numeroBusqueda.trim());
     const coincideGlosa = glosaBusqueda === '' || a.glosa.toLowerCase().includes(glosaBusqueda.trim().toLowerCase());
-    return coincideAnio && coincideMes && coincideNumero && coincideGlosa;
+    return coincideAnio && coincideMes && coincideEstado && coincideNumero && coincideGlosa;
   });
 
   // Cuentas disponibles como options para Select
@@ -542,7 +566,7 @@ export default function AsientosContables() {
 
       {/* Filtros */}
       <Card padding="sm">
-        <div className="grid gap-3 md:grid-cols-[160px_1fr_150px_130px]">
+        <div className="grid gap-3 md:grid-cols-[140px_1fr_190px_120px_170px]">
           <div>
             <Input
               label="N° comprobante"
@@ -563,11 +587,19 @@ export default function AsientosContables() {
               label="Año"
               value={anioFiltro}
               onChange={(e) => setAnioFiltro(e.target.value)}
-              options={aniosDisponibles.map((a) => ({ value: String(a), label: String(a) }))}
+              options={[{ value: 'todos', label: 'Todos' }, ...aniosDisponibles.map((a) => ({ value: String(a), label: String(a) }))]}
+            />
+          </div>
+          <div>
+            <Select
+              label="Estado"
+              value={estadoFiltro}
+              onChange={(e) => setEstadoFiltro(e.target.value)}
+              options={[{ value: 'todos', label: 'Todos' }, { value: 'pendiente', label: 'Pendientes' }, { value: 'contabilizado', label: 'Contabilizados' }, { value: 'anulado', label: 'Anulados' }]}
             />
           </div>
         </div>
-        {(numeroBusqueda || glosaBusqueda) && (
+        {(numeroBusqueda || glosaBusqueda || estadoFiltro !== 'todos') && (
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
             {asientosFiltrados.length} comprobante{asientosFiltrados.length !== 1 ? 's' : ''} encontrado{asientosFiltrados.length !== 1 ? 's' : ''}
           </p>
@@ -597,10 +629,17 @@ export default function AsientosContables() {
                     <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
                       <CheckCircle size={22} className="text-gray-300 dark:text-gray-600" />
                     </div>
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400">No hay asientos registrados</p>
-                    <Button size="sm" onClick={abrirModalNuevo}>
-                      Crear primer asiento
-                    </Button>
+                    {(state.asientos ?? []).length > 0 ? (
+                      <>
+                        <p className="text-sm font-medium text-gray-500 dark:text-gray-400">No hay comprobantes con estos filtros</p>
+                        <Button size="sm" variant="secondary" onClick={verTodos}>Ver todos los meses</Button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-sm font-medium text-gray-500 dark:text-gray-400">No hay asientos registrados</p>
+                        <Button size="sm" onClick={abrirModalNuevo}>Crear primer asiento</Button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>

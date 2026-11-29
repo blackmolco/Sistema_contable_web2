@@ -22,12 +22,18 @@ describe('vencimientos', () => {
 
 describe('pendientes', () => {
   const cuentas = [{ id: 'porPagar', tipoAuxiliar: 'trabajador', naturaleza: 'acreedora' }] as unknown as Cuenta[];
-  const asiento = (estado: string, debe: number, haber: number) => ({ estado, detalles: [{ cuentaId: 'porPagar', debe, haber }] }) as unknown as AsientoContable;
+  const asiento = (estado: string, debe: number, haber: number, fecha = '2026-05-10') => ({ estado, fecha, detalles: [{ cuentaId: 'porPagar', debe, haber }] }) as unknown as AsientoContable;
   const base = { cuentas, periodo: '2026-11', indicadoresCargados: true, liquidacionesSinContabilizar: 0 };
 
   it('no inventa pendientes', () => {
     expect(pendientesEmpresa({ ...base, asientos: [] })).toEqual([]);
     expect(pendientesEmpresa({ ...base, asientos: [], indicadoresCargados: null, liquidacionesSinContabilizar: null })).toEqual([]);
+  });
+
+  it('el aviso de pendientes dice de que meses son y lleva a verlos todos', () => {
+    const [aviso] = pendientesEmpresa({ ...base, asientos: [asiento('pendiente', 0, 0, '2026-10-02'), asiento('pendiente', 0, 0, '2026-03-16')] });
+    expect(aviso.detalle).toContain('De marzo 2026 a octubre 2026');
+    expect(aviso.destino).toBe('/asientos?estado=pendiente');
   });
 
   it('detecta lo que falta y no cuenta lo anulado', () => {
