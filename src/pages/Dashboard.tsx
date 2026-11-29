@@ -397,10 +397,12 @@ export default function Dashboard() {
   }, [state.documentos, state.asientos, anioDashboard, esCuentaGasto]);
 
   // Proyeccion simple desde los movimientos registrados en Tesoreria.
-  const proyeccion = useMemo(() => useTesoreriaStore.getState().proyectarFlujo(30).map((p, i) => ({
+  const { cargar: cargarTesoreria, proyectarFlujo, flujoCaja: movimientosCaja, saldoInicial: saldoCaja } = useTesoreriaStore();
+  useEffect(() => { cargarTesoreria(); }, [cargarTesoreria]);
+  const proyeccion = useMemo(() => proyectarFlujo(30).map((p, i) => ({
     dia: `Día ${(p as { dia?: number }).dia || (i + 1)}`,
     proyectado: p.saldo,
-  })), []);
+  })), [proyectarFlujo, movimientosCaja, saldoCaja]);
   const hayProyeccion = proyeccion.some(p => p.proyectado !== 0);
 
   // ========== ACTIVIDAD RECIENTE DESDE ESTADO REAL ==========

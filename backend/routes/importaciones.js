@@ -3,6 +3,7 @@ const { z } = require('zod');
 const { prisma, logger, auditLog } = require('../shared');
 const { authenticateToken } = require('../middlewares/authenticate');
 const { exigirAccesoEmpresa } = require('../middlewares/empresaAccess');
+const { exigirPeriodosAbiertos, fechaDePeriodo } = require('../services/reglasContables');
 const router = Router();
 
 const crearSchema = z.object({
@@ -118,9 +119,14 @@ router.post('/:id/revertir', authenticateToken, async (req, res) => {
 
     const resultado = await prisma.$transaction(async (tx) => {
       const [documentos, honorarios, asientos] = await Promise.all([
-        tx.documentoTributario.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true } }),
-        tx.honorario.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true } }),
-        tx.asientoContable.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true } }),
+        tx.documentoTributario.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true, fechaEmision: true } }),
+        tx.honorario.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true, periodo: true } }),
+        tx.asientoContable.findMany({ where: { empresaId: lote.empresaId, importacionId: lote.id }, select: { id: true, fecha: true } }),
+      ]);
+      await exigirPeriodosAbiertos(tx, lote.empresaId, [
+        ...documentos.map((d) => d.fechaEmision),
+        ...honorarios.map((h) => fechaDePeriodo(h.periodo)),
+        ...asientos.map((a) => a.fecha),
       ]);
       const asientoIds = asientos.map((a) => a.id);
       if (asientoIds.length) await tx.asientoContable.deleteMany({ where: { id: { in: asientoIds }, empresaId: lote.empresaId } });
@@ -132,6 +138,7 @@ router.post('/:id/revertir', authenticateToken, async (req, res) => {
     await auditLog(req.usuario.id, 'REVERTIR_IMPORTACION', 'ImportacionSII', lote.id, resultado, req.ip, req.headers['user-agent']).catch((auditError) => logger.warn({ auditError }, 'No se pudo registrar auditoría de reversión'));
     res.json(resultado);
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     logger.error({ err }, 'Error revirtiendo importación SII');
     res.status(500).json({ error: 'No se pudo revertir el lote' });
   }

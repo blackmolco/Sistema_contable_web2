@@ -51,7 +51,7 @@ async function main() {
         for (const modelo of ORDEN) {
             if (modelo === 'Empresa' && existente) continue;
             const campos = Prisma.dmmf.datamodel.models.find(m => m.name === modelo).fields.map(f => f.name);
-            const filas = revivirFilas(modelo, respaldo.tablas[modelo]).map(f => {
+            const filas = revivirFilas(modelo, respaldo.tablas[modelo] ?? []).map(f => {
                 const g = { ...f };
                 if (campos.includes('usuarioId') && g.usuarioId && !usuarios.has(g.usuarioId)) g.usuarioId = null;
                 return g;
@@ -61,7 +61,7 @@ async function main() {
     }, { timeout: 120000, maxWait: 30000 });
 
     const despues = await exportarEmpresa(prisma, empresa.id);
-    const distintos = ORDEN.filter(t => despues.conteos[t] !== conteos[t]);
+    const distintos = ORDEN.filter(t => despues.conteos[t] !== (conteos[t] ?? 0));
     if (distintos.length) { console.error('VERIFICACION FALLIDA, conteos distintos en:', distintos.join(', ')); process.exitCode = 1; return; }
     console.log('\nRESTAURACION COMPLETA y verificada (los conteos coinciden con el respaldo).');
 }

@@ -1,8 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Wallet,
   Upload,
   Download,
   Check,
@@ -12,17 +9,6 @@ import {
   FileSpreadsheet,
   Search,
   Calendar,
-  Landmark,
-  Lock,
-  Key,
-  ChevronRight,
-  Shield,
-  ShieldCheck,
-  Activity,
-  CheckCircle2,
-  ArrowRight,
-  Fingerprint,
-  CreditCard,
 } from 'lucide-react';
 import { Card, Button } from '../components/ui/Cards';
 import { formatCurrency, formatDate } from '../utils/calculos';
@@ -33,112 +19,15 @@ import {
   ResultadoConciliacion,
 } from '../services/conciliacion';
 import { useApp } from '../context/AppContext';
-import { useTesoreriaStore, FlujoCaja } from '../stores';
+import { useTesoreriaStore } from '../stores';
+import { cuentasDeEfectivo } from '../utils/cuentasEfectivo';
 
 export default function ConciliacionBancaria() {
   const { state: appState, showToast } = useApp();
   const tesoreria = useTesoreriaStore();
-  const location = useLocation();
-
-  // Fintoc simulator states
-  const [fintocModalOpen, setFintocModalOpen] = useState(false);
-  const [syncStep, setSyncStep] = useState<'bank' | 'credentials' | '2fa' | 'account' | 'syncing' | 'success'>('bank');
-  const [selectedBank, setSelectedBank] = useState('');
-  const [rut, setRut] = useState('');
-  const [password, setPassword] = useState('');
-  const [tokenCode, setTokenCode] = useState('');
-  const [selectedAccount, setSelectedAccount] = useState('');
-  const [syncProgress, setSyncProgress] = useState(0);
-  const [syncStatusText, setSyncStatusText] = useState('');
 
   const [transaccionesBancarias, setTransaccionesBancarias] = useState<TransaccionBancaria[]>([]);
 
-  useEffect(() => {
-    if (location.state?.triggerAction === 'sincronizar_banco') {
-      setSyncStep('bank');
-      setFintocModalOpen(true);
-      window.history.replaceState({}, document.title);
-    }
-  }, [location.state]);
-
-  const completarSincronizacionFintoc = () => {
-    const unconciliatedContables = transaccionesContables.filter(tc => !tc.conciliada);
-    const transaccionesParaInyectar: Omit<FlujoCaja, 'id'>[] = [];
-    let count = 0;
-    
-    unconciliatedContables.slice(0, 5).forEach(tc => {
-      const tipoFlujo: 'entrada' | 'salida' = tc.tipo === 'credito' ? 'entrada' : 'salida';
-      transaccionesParaInyectar.push({
-        fecha: tc.fecha,
-        tipo: tipoFlujo,
-        categoria: 'Sincronizado Fintoc',
-        descripcion: `Fintoc: ${tc.glosa}`,
-        monto: tc.monto,
-        origen: tc.tipo === 'credito' ? 'factura' : 'proveedor',
-        estado: 'realizado',
-      });
-      count++;
-    });
-    
-    const fallbackDesc = [
-      { descripcion: 'Servicios de Hosting AWS', monto: 45000, tipo: 'salida', origen: 'proveedor' },
-      { descripcion: 'Abono Factura Cliente #9872', monto: 1200000, tipo: 'entrada', origen: 'factura' },
-      { descripcion: 'Comisión Mantención Cuenta Corriente', monto: 18500, tipo: 'salida', origen: 'otro' },
-      { descripcion: 'Pago Patente Comercial Municipalidad', monto: 125000, tipo: 'salida', origen: 'impuesto' },
-      { descripcion: 'Reembolso Gastos Caja Chica', monto: 35000, tipo: 'salida', origen: 'otro' },
-    ];
-    
-    let fallbackIdx = 0;
-    while (count < 5 && fallbackIdx < fallbackDesc.length) {
-      const fb = fallbackDesc[fallbackIdx];
-      const hoy = new Date();
-      hoy.setDate(hoy.getDate() - fallbackIdx);
-      const fechaStr = hoy.toISOString().split('T')[0];
-      
-      transaccionesParaInyectar.push({
-        fecha: fechaStr,
-        tipo: fb.tipo as 'entrada' | 'salida',
-        categoria: 'Sincronizado Fintoc',
-        descripcion: `Fintoc: ${fb.descripcion}`,
-        monto: fb.monto,
-        origen: fb.origen as any,
-        estado: 'realizado',
-      });
-      count++;
-      fallbackIdx++;
-    }
-    
-    transaccionesParaInyectar.forEach(t => {
-      tesoreria.agregarMovimiento(t);
-    });
-    
-    showToast('success', 'Sincronización Exitosa', `Se han importado 5 transacciones bancarias vía Fintoc.`);
-  };
-
-  const iniciarSincronizacion = () => {
-    setSyncStep('syncing');
-    setSyncProgress(0);
-    setSyncStatusText('Conectando de forma segura con el banco...');
-    
-    const steps = [
-      { progress: 25, text: 'Autenticando credenciales de acceso...' },
-      { progress: 50, text: 'Buscando cuentas y cartolas de movimientos...' },
-      { progress: 75, text: 'Descargando transacciones recientes...' },
-      { progress: 100, text: 'Procesando firmas y verificación de integridad...' }
-    ];
-    
-    steps.forEach((step, idx) => {
-      setTimeout(() => {
-        setSyncProgress(step.progress);
-        setSyncStatusText(step.text);
-      }, (idx + 1) * 800);
-    });
-    
-    setTimeout(() => {
-      completarSincronizacionFintoc();
-      setSyncStep('success');
-    }, (steps.length + 1) * 800);
-  };
   const [transaccionesContables, setTransaccionesContables] = useState<TransaccionContable[]>([]);
   const [resultado, setResultado] = useState<ResultadoConciliacion | null>(null);
 
@@ -151,8 +40,16 @@ export default function ConciliacionBancaria() {
   const [filtroBancaria, setFiltroBancaria] = useState('');
   const [filtroContable, setFiltroContable] = useState('');
 
+  const { cargar: cargarTesoreria } = tesoreria;
+  useEffect(() => { cargarTesoreria(); }, [cargarTesoreria]);
+
+  const cuentasBanco = useMemo(() => cuentasDeEfectivo(appState.cuentas), [appState.cuentas]);
+  const [cuentaElegida, setCuentaElegida] = useState('');
+  // Al importar una cartola, ella manda sobre los movimientos de tesorería.
+  const [cartola, setCartola] = useState<TransaccionBancaria[] | null>(null);
+
   useEffect(() => {
-    const bancarias: TransaccionBancaria[] = tesoreria.flujoCaja
+    const bancarias: TransaccionBancaria[] = cartola ?? tesoreria.flujoCaja
       .filter(f => f.estado === 'realizado')
       .sort((a, b) => a.fecha.localeCompare(b.fecha))
       .map((f, i) => ({
@@ -165,15 +62,16 @@ export default function ConciliacionBancaria() {
         conciliada: false,
       }));
 
+    const codigos = new Set(cuentaElegida ? [cuentaElegida] : cuentasBanco.map(c => c.codigo));
     const contables: TransaccionContable[] = [];
     appState.asientos
       .filter(a => a.estado === 'contabilizado')
       .sort((a, b) => a.fecha.localeCompare(b.fecha))
       .forEach((a, i) => {
-        a.detalles?.forEach(det => {
-          if (det.cuentaCodigo === '1120' || det.cuentaCodigo === '1110') {
+        a.detalles?.forEach((det, j) => {
+          if (codigos.has(det.cuentaCodigo)) {
             contables.push({
-              id: `c_${i}_${det.cuentaCodigo}`,
+              id: `c_${i}_${j}`,
               fecha: a.fecha,
               glosa: a.glosa,
               monto: det.debe || det.haber,
@@ -187,7 +85,10 @@ export default function ConciliacionBancaria() {
 
     setTransaccionesBancarias(bancarias);
     setTransaccionesContables(contables);
-  }, [appState.asientos, tesoreria.flujoCaja]);
+    setResultado(null);
+    setBancariaSeleccionada(null);
+    setContableSeleccionada(null);
+  }, [appState.asientos, tesoreria.flujoCaja, cartola, cuentaElegida, cuentasBanco]);
 
   const ejecutarConciliacion = () => {
     const res = ConciliacionService.conciliarPorReferencia(
@@ -212,7 +113,7 @@ export default function ConciliacionBancaria() {
     reader.onload = (event) => {
       const contenido = event.target?.result as string;
       const transacciones = ConciliacionService.importarCSV(contenido);
-      setTransaccionesBancarias(transacciones);
+      setCartola(transacciones);
       showToast('success', 'Archivo Importado', `Se cargaron ${transacciones.length} transacciones desde la cartola bancaria.`);
     };
     reader.readAsText(file);
@@ -220,7 +121,9 @@ export default function ConciliacionBancaria() {
 
   const handleExportarReporte = () => {
     if (!resultado) { showToast('warning', 'Sin Reporte', 'Ejecute la conciliación primero'); return; }
-    const html = ConciliacionService.generarReporteConciliacion(resultado, 'Banco Chile CTA CTE 12345', saldoBanco, saldoContable, new Date().toLocaleDateString('es-CL'));
+    const elegida = cuentasBanco.find(c => c.codigo === cuentaElegida);
+    const nombreCuenta = elegida ? `${elegida.codigo} ${elegida.nombre}` : 'Todas las cuentas de caja y banco';
+    const html = ConciliacionService.generarReporteConciliacion(resultado, nombreCuenta, saldoBanco, saldoContable, new Date().toLocaleDateString('es-CL'));
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -339,14 +242,6 @@ export default function ConciliacionBancaria() {
           <p className="text-sm text-gray-500 mt-1">Conciliación manual y automática de transacciones</p>
         </div>
         <div className="flex gap-2">
-          <Button 
-            variant="secondary" 
-            onClick={() => { setSyncStep('bank'); setFintocModalOpen(true); }} 
-            icon={<Landmark size={18} />}
-            className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900/40 dark:text-indigo-400 dark:hover:bg-indigo-950/20"
-          >
-            Conectar Cuenta Bancaria (Fintoc)
-          </Button>
           <Button variant="secondary" onClick={() => { const input = document.createElement('input'); input.type = 'file'; input.accept = '.csv'; input.onchange = (event) => handleImportarCSV(event as unknown as React.ChangeEvent<HTMLInputElement>); input.click(); }} icon={<Upload size={18} />}>
             Importar CSV Cartola
           </Button>
@@ -354,6 +249,20 @@ export default function ConciliacionBancaria() {
             Ejecutar Conciliación
           </Button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          Cuenta contable a conciliar
+          <select value={cuentaElegida} onChange={e => setCuentaElegida(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">Todas las de caja y banco ({cuentasBanco.length})</option>
+            {cuentasBanco.map(c => <option key={c.id} value={c.codigo}>{c.codigo} — {c.nombre}</option>)}
+          </select>
+        </label>
+        <p className="text-xs text-gray-500">
+          {cartola ? `Banco: cartola importada (${cartola.length} movimientos).` : 'Banco: movimientos realizados de Tesorería. Importa la cartola para usar los del banco.'}
+          {' '}Las marcas de conciliación no se guardan al salir de esta pantalla: exporta el reporte.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -619,321 +528,6 @@ export default function ConciliacionBancaria() {
           </div>
         </div>
       </Card>
-      {/* Modal Fintoc */}
-      <AnimatePresence>
-        {fintocModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              transition={{ duration: 0.2 }}
-              className="w-full max-w-md overflow-hidden bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-2xl rounded-2xl"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/20">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 rounded-lg">
-                    <Landmark size={18} />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-gray-900 dark:text-gray-100 font-sans">Fintoc Link</h3>
-                    <p className="text-[10px] text-gray-500 flex items-center gap-1 font-medium font-sans">
-                      <Lock size={10} className="text-emerald-500" /> Conexión encriptada SSL
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setFintocModalOpen(false)}
-                  className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {/* Progress Indicator */}
-              {syncStep !== 'syncing' && syncStep !== 'success' && (
-                <div className="flex justify-between items-center px-6 pt-4 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider font-sans">
-                  <span className={syncStep === 'bank' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : ''}>1. Banco</span>
-                  <ChevronRight size={10} />
-                  <span className={syncStep === 'credentials' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : ''}>2. Credenciales</span>
-                  <ChevronRight size={10} />
-                  <span className={syncStep === '2fa' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : ''}>3. Seguridad</span>
-                  <ChevronRight size={10} />
-                  <span className={syncStep === 'account' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : ''}>4. Cuenta</span>
-                </div>
-              )}
-
-              {/* Content body */}
-              <div className="p-6">
-                {/* Paso 1: Selección de Banco */}
-                {syncStep === 'bank' && (
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">Selecciona tu institución bancaria</h4>
-                      <p className="text-xs text-gray-500 mt-0.5 font-sans">Fintoc se conecta de forma segura a tu banco para descargar las cartolas.</p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 pt-2">
-                      {[
-                        { id: 'chile', name: 'Banco de Chile', bg: 'hover:bg-blue-50/50 hover:border-blue-300 dark:hover:bg-blue-950/20', color: 'text-blue-600' },
-                        { id: 'santander', name: 'Santander', bg: 'hover:bg-red-50/50 hover:border-red-300 dark:hover:bg-red-950/20', color: 'text-red-600' },
-                        { id: 'bci', name: 'BCI', bg: 'hover:bg-green-50/50 hover:border-green-300 dark:hover:bg-green-950/20', color: 'text-green-600' },
-                        { id: 'estado', name: 'Banco Estado', bg: 'hover:bg-amber-50/50 hover:border-amber-300 dark:hover:bg-amber-950/20', color: 'text-amber-600' },
-                        { id: 'itau', name: 'Itaú', bg: 'hover:bg-orange-50/50 hover:border-orange-300 dark:hover:bg-orange-950/20', color: 'text-orange-600' },
-                        { id: 'scotiabank', name: 'Scotiabank', bg: 'hover:bg-rose-50/50 hover:border-rose-300 dark:hover:bg-rose-950/20', color: 'text-rose-600' }
-                      ].map((bank) => (
-                        <button
-                          key={bank.id}
-                          onClick={() => {
-                            setSelectedBank(bank.name);
-                            setSyncStep('credentials');
-                          }}
-                          className={`flex flex-col items-center justify-center p-4 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50/30 dark:bg-gray-800/10 text-center transition-all duration-200 active:scale-[0.98] ${bank.bg}`}
-                        >
-                          <div className={`p-2 bg-white dark:bg-gray-800 rounded-full shadow-sm mb-2 ${bank.color}`}>
-                            <Landmark size={20} />
-                          </div>
-                          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 font-sans">{bank.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Paso 2: Credenciales */}
-                {syncStep === 'credentials' && (
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setSyncStep('bank')}
-                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline font-sans"
-                      >
-                        &larr; Volver
-                      </button>
-                      <span className="text-xs text-gray-400 font-sans">| Conectando a {selectedBank}</span>
-                    </div>
-
-                    <div>
-                      <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">Ingresa tus credenciales web</h4>
-                      <p className="text-xs text-gray-500 mt-0.5 font-sans">Usa tus claves de acceso de tu banca personas o empresas.</p>
-                    </div>
-
-                    <div className="space-y-3 pt-2">
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 font-sans">RUT Empresa o Personal</label>
-                        <input
-                          type="text"
-                          placeholder="12.345.678-9"
-                          value={rut}
-                          onChange={(e) => setRut(e.target.value)}
-                          className="input-modern font-sans"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 font-sans">Clave de Internet</label>
-                        <div className="relative">
-                          <input
-                            type="password"
-                            placeholder="••••••••"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            className="input-modern pl-9 font-sans"
-                          />
-                          <Key size={14} className="absolute left-3 top-3 text-gray-400" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button
-                      onClick={() => setSyncStep('2fa')}
-                      disabled={!rut || !password}
-                      className="w-full mt-2 font-sans"
-                    >
-                      Continuar
-                    </Button>
-                  </div>
-                )}
-
-                {/* Paso 3: Código de Seguridad (2FA) */}
-                {syncStep === '2fa' && (
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setSyncStep('credentials')}
-                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline font-sans"
-                      >
-                        &larr; Volver
-                      </button>
-                      <span className="text-xs text-gray-400 font-sans">| Verificación de Seguridad</span>
-                    </div>
-
-                    <div className="text-center py-2">
-                      <div className="inline-flex p-3 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 rounded-full mb-3">
-                        <Fingerprint size={28} />
-                      </div>
-                      <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">Autenticación Multifactor (2FA)</h4>
-                      <p className="text-xs text-gray-500 mt-1 max-w-xs mx-auto font-sans">
-                        Por seguridad, ingresa el código temporal generado en tu aplicación bancaria (e.g. Mi Pass, Digipass o SuperClave).
-                      </p>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 text-center font-sans">Código de Seguridad (6 dígitos)</label>
-                        <input
-                          type="text"
-                          maxLength={6}
-                          placeholder="123456"
-                          value={tokenCode}
-                          onChange={(e) => setTokenCode(e.target.value.replace(/\D/g, ''))}
-                          className="input-modern text-center text-lg font-mono tracking-[0.5em] focus:ring-amber-500/20 focus:border-amber-500"
-                        />
-                      </div>
-                    </div>
-
-                    <Button
-                      onClick={() => setSyncStep('account')}
-                      disabled={tokenCode.length < 6}
-                      className="w-full bg-amber-600 hover:bg-amber-700 focus:ring-amber-500/30 mt-2 font-sans"
-                    >
-                      Verificar y Continuar
-                    </Button>
-                  </div>
-                )}
-
-                {/* Paso 4: Selección de Cuenta */}
-                {syncStep === 'account' && (
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setSyncStep('2fa')}
-                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline font-sans"
-                      >
-                        &larr; Volver
-                      </button>
-                      <span className="text-xs text-gray-400 font-sans">| Cuentas Encontradas</span>
-                    </div>
-
-                    <div>
-                      <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">Selecciona la cuenta a vincular</h4>
-                      <p className="text-xs text-gray-500 mt-0.5 font-sans">Hemos encontrado las siguientes cuentas habilitadas para descarga.</p>
-                    </div>
-
-                    <div className="space-y-2.5 pt-2">
-                      {[
-                        { id: '12345', name: 'Cuenta Corriente Moneda Nacional', desc: 'CTA CTE N° ••••12345', balance: 5240000 },
-                        { id: '88221', name: 'Cuenta Vista Comercial', desc: 'CTA VISTA N° ••••88221', balance: 145000 }
-                      ].map((acc) => (
-                        <button
-                          key={acc.id}
-                          onClick={() => setSelectedAccount(acc.name)}
-                          className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-left transition-all duration-150 active:scale-[0.99]
-                            ${selectedAccount === acc.name
-                              ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/10 dark:bg-indigo-950/10'
-                              : 'border-gray-100 dark:border-gray-800 bg-gray-50/30 dark:bg-gray-800/10 hover:border-gray-200 dark:hover:border-gray-700'
-                            }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 rounded-lg">
-                              <CreditCard size={18} />
-                            </div>
-                            <div>
-                              <span className="text-xs font-bold text-gray-800 dark:text-gray-200 block font-sans">{acc.name}</span>
-                              <span className="text-[10px] text-gray-400 dark:text-gray-500 font-sans">{acc.desc}</span>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold text-gray-700 dark:text-gray-300 font-sans">{formatCurrency(acc.balance)}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    <Button
-                      onClick={iniciarSincronizacion}
-                      disabled={!selectedAccount}
-                      className="w-full mt-4 font-sans"
-                    >
-                      Sincronizar Ahora
-                    </Button>
-                  </div>
-                )}
-
-                {/* Paso 5: Sincronizando */}
-                {syncStep === 'syncing' && (
-                  <div className="py-8 flex flex-col items-center justify-center text-center">
-                    <div className="relative mb-6">
-                      <div className="w-16 h-16 rounded-full border-4 border-indigo-100 dark:border-indigo-950 flex items-center justify-center">
-                        <Activity className="text-indigo-600 dark:text-indigo-400 animate-pulse" size={28} />
-                      </div>
-                      <div className="absolute inset-0 rounded-full border-4 border-t-indigo-600 border-r-transparent border-b-transparent border-l-transparent animate-spin"></div>
-                    </div>
-                    
-                    <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">Sincronizando transacciones...</h4>
-                    <p className="text-xs text-gray-500 mt-1 max-w-xs font-sans">{syncStatusText}</p>
-                    
-                    <div className="w-full max-w-xs bg-gray-100 dark:bg-gray-800 rounded-full h-1.5 mt-6 overflow-hidden">
-                      <motion.div
-                        className="bg-indigo-600 h-full"
-                        animate={{ width: `${syncProgress}%` }}
-                        transition={{ duration: 0.4 }}
-                      />
-                    </div>
-                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mt-2 font-sans">{syncProgress}%</span>
-                  </div>
-                )}
-
-                {/* Paso 6: Éxito */}
-                {syncStep === 'success' && (
-                  <div className="py-6 flex flex-col items-center justify-center text-center">
-                    <motion.div
-                      initial={{ scale: 0.8, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-                      className="p-3 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 rounded-full mb-4"
-                    >
-                      <CheckCircle2 size={42} />
-                    </motion.div>
-
-                    <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 font-sans">¡Conexión y Sincronización Exitosa!</h4>
-                    <p className="text-xs text-gray-500 mt-1.5 max-w-xs font-sans">
-                      Se importaron <span className="font-bold text-emerald-600 dark:text-emerald-400">5 transacciones bancarias</span> desde tu cuenta corriente a tu cartola local.
-                    </p>
-
-                    <div className="w-full border-t border-gray-100 dark:border-gray-800 my-5 pt-4 text-left">
-                      <div className="flex justify-between text-xs py-1 border-b border-gray-50 dark:border-gray-800/30">
-                        <span className="text-gray-500 font-sans">Banco:</span>
-                        <span className="font-semibold text-gray-800 dark:text-gray-200 font-sans">{selectedBank}</span>
-                      </div>
-                      <div className="flex justify-between text-xs py-1 border-b border-gray-50 dark:border-gray-800/30">
-                        <span className="text-gray-500 font-sans">Cuenta vinculada:</span>
-                        <span className="font-semibold text-gray-800 dark:text-gray-200 font-sans">{selectedAccount}</span>
-                      </div>
-                      <div className="flex justify-between text-xs py-1">
-                        <span className="text-gray-500 font-sans">Método de descarga:</span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-sans">
-                          <Shield size={10} /> Fintoc API (Automático)
-                        </span>
-                      </div>
-                    </div>
-
-                    <Button
-                      onClick={() => {
-                        setFintocModalOpen(false);
-                        setRut('');
-                        setPassword('');
-                        setTokenCode('');
-                        setSelectedAccount('');
-                      }}
-                      className="w-full font-sans"
-                    >
-                      Volver a Conciliación
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

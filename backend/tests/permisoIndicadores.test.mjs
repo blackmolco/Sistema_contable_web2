@@ -20,7 +20,8 @@ let escrituras = [];
 
 const prismaFalso = {
   usuario: {
-    findUnique: async () => guardado,
+    // La revision de sesion pide "activo"; los permisos piden el usuario.
+    findUnique: async ({ select } = {}) => (select?.activo && !select.accesoIndicadores ? { activo: true } : guardado),
     update: async (args) => { escrituras.push(args); return { ...guardado, ...args.data, nombre: 'X', email: 'x@x.cl' }; },
   },
   empresa: { findUnique: async () => ({ id: EMPRESA, razonSocial: 'X' }) },

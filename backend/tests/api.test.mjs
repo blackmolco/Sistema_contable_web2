@@ -14,7 +14,16 @@ const jwt = require('jsonwebtoken');
 
 let app;
 
+// Sin base de datos real: ningun usuario registrado y toda sesion vigente.
+const prismaFalso = {
+  $queryRaw: async () => [1],
+  usuario: { findUnique: async ({ where }) => (where.id ? { activo: true } : null) },
+  auditLog: { create: async () => ({}) },
+};
+
 beforeAll(() => {
+  const compartido = require('../shared');
+  Object.defineProperty(compartido, 'prisma', { value: prismaFalso, writable: true });
   app = require('../app');
 });
 

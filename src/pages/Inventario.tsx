@@ -18,9 +18,12 @@ import { Card, Button } from '../components/ui/Cards';
 import { useInventarioStore } from '../stores';
 import type { ProductoInventario as Producto, AlertaStock } from '../stores';
 import { useApp } from '../context/AppContext';
+import { useGuardarAsiento } from '../hooks/useGuardarAsiento';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { generateId } from '../utils/calculos';
 import { buscarCuentaPorNombre, CUENTA_COSTO_VENTAS, CUENTA_MERCADERIAS } from '../utils/cuentasPorNombre';
+import { AvisoDatosLocales } from '../components/AvisoDatosLocales';
+import { CLAVE_INVENTARIO, productosLocales } from '../utils/datosLocales';
 
 export default function Inventario() {
   const store = useInventarioStore();
@@ -28,18 +31,18 @@ export default function Inventario() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [productoEditando, setProductoEditando] = useState<Producto | null>(null);
   const [filtroCategoria, setFiltroCategoria] = useState<string>('');
-  const { dispatch, showToast, state } = useApp();
+  const { showToast, state } = useApp();
+  const { guardar } = useGuardarAsiento();
   const confirm = useConfirm();
 
   const productos = store.productos;
   const alertas = store.verificarAlertas();
   const resumen = store.getResumen();
 
-  useEffect(() => {
-    if (productos.length === 0) {
-      store.setProductos(store.productos);
-    }
-  }, []);
+  const [guardando, setGuardando] = useState(false);
+  const { cargar } = store;
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('es-CL', {
@@ -73,9 +76,12 @@ export default function Inventario() {
       confirmText: 'Eliminar',
       variant: 'danger',
     });
-    if (ok) {
-      store.eliminarProducto(id);
+    if (!ok) return;
+    try {
+      await store.eliminarProducto(id);
       showToast('success', 'Producto eliminado', 'El producto fue eliminado del inventario.');
+    } catch (e) {
+      showToast('error', 'No se pudo eliminar', e instanceof Error ? e.message : 'Error inesperado');
     }
   };
 
@@ -105,12 +111,18 @@ export default function Inventario() {
       totalHaber: Math.round(costoTotal),
       estado: 'pendiente' as const
     };
-    dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', 'Borrador generado', `Costo de venta estimado en ${formatCurrency(costoTotal)} (15% del inventario valorizado). Revisa el monto antes de contabilizar.`);
+    guardar(nuevoAsiento, ({ numero }) => ['Borrador generado', `Comprobante #${numero}: costo de venta estimado en ${formatCurrency(costoTotal)} (15% del inventario valorizado). Revisa el monto antes de contabilizar.`]);
   };
 
   return (
     <div className="space-y-6">
+      {store.errorCarga && (
+        <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          No se pudo cargar el inventario: {store.errorCarga}
+        </p>
+      )}
+      <AvisoDatosLocales clave={CLAVE_INVENTARIO} campo="productos" nombre="productos" leer={productosLocales} subir={({ id: _local, ...p }) => store.agregarProducto(p)} />
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -351,8 +363,9 @@ export default function Inventario() {
               {productoEditando ? 'Editar Producto' : 'Nuevo Producto'}
             </h2>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
+                if (guardando) return;
                 const form = e.target as HTMLFormElement;
                 const datos = {
                   codigo: (form.elements.namedItem('codigo') as HTMLInputElement).value,
@@ -367,13 +380,20 @@ export default function Inventario() {
                   activo: true,
                 };
 
-                if (productoEditando) {
-                  store.actualizarProducto(productoEditando.id, datos);
-                } else {
-                  store.agregarProducto(datos);
+                setGuardando(true);
+                try {
+                  if (productoEditando) {
+                    // Se conserva lo que el formulario no edita (ubicación y proveedor).
+                    await store.actualizarProducto(productoEditando.id, { ...productoEditando, ...datos });
+                  } else {
+                    await store.agregarProducto(datos);
+                  }
+                  setMostrarFormulario(false);
+                } catch (error) {
+                  showToast('error', 'No se guardó el producto', error instanceof Error ? error.message : 'Error inesperado');
+                } finally {
+                  setGuardando(false);
                 }
-
-                setMostrarFormulario(false);
               }}
               className="space-y-4"
             >

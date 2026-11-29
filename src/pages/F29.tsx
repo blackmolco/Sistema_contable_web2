@@ -6,6 +6,7 @@ import { Upload, FileText, Printer, CheckCircle2, AlertCircle, Save, RefreshCw, 
 import { Card, Badge } from '../components/ui/Cards';
 import { formatCurrency, generateId } from '../utils/calculos';
 import { useApp } from '../context/AppContext';
+import { useGuardarAsiento } from '../hooks/useGuardarAsiento';
 import { RETENCION_HONORARIOS } from '../data/normativa';
 import { DetalleAsiento } from '../types';
 import { useCuentasSistema } from '../hooks/useCuentasSistema';
@@ -29,7 +30,8 @@ interface RCVLine {
 
 export default function F29() {
   const { codigos: cod, filas: cuentasSistema } = useCuentasSistema();
-  const { state, dispatch, showToast } = useApp();
+  const { state, showToast } = useApp();
+  const { guardar } = useGuardarAsiento();
   
   const [comprasNeto, setComprasNeto] = useState(0);
   const [comprasIva, setComprasIva] = useState(0);
@@ -247,8 +249,7 @@ export default function F29() {
       tipo: 'traspaso'
     };
 
-    dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', 'Asiento de Cierre Registrado', `Se ha generado el asiento de cierre de IVA para el periodo ${mesAuto}/${anioAuto}.`);
+    guardar(nuevoAsiento, ({ numero }) => ['Asiento de Cierre Registrado', `Se generó el asiento #${numero} de cierre de IVA para el periodo ${mesAuto}/${anioAuto}.`]);
   };
 
 
@@ -344,21 +345,16 @@ export default function F29() {
       haber: comprasNeto + comprasIva,
     });
 
-    dispatch({
-      type: 'ADD_ASIENTO',
-      payload: {
-        id: generateId(),
-        fecha: new Date().toISOString(),
-        numero: state.numeroAsiento,
-        glosa: 'Centralizacion RCV Compras desde F29',
-        detalles,
-        totalDebe: comprasNeto + comprasIva,
-        totalHaber: comprasNeto + comprasIva,
-        estado: 'contabilizado',
-      },
-    });
-
-    showToast('success', 'Centralizacion guardada', 'Se genero el asiento contable del RCV de compras.');
+    guardar({
+      id: generateId(),
+      fecha: new Date().toISOString(),
+      numero: state.numeroAsiento,
+      glosa: 'Centralizacion RCV Compras desde F29',
+      detalles,
+      totalDebe: comprasNeto + comprasIva,
+      totalHaber: comprasNeto + comprasIva,
+      estado: 'contabilizado',
+    }, ({ numero }) => ['Centralización guardada', `Se generó el asiento #${numero} del RCV de compras.`]);
   };
 
   const updateMapping = (rut: string, cuentaId: string, idLinea: string) => {

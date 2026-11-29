@@ -6,6 +6,10 @@ const { parsePagination, paginatedResponse } = require('../middlewares/paginatio
 const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
 const { exigirAccesoEmpresa } = require('../middlewares/empresaAccess');
+const { exigirPeriodosAbiertos, exigirSinComprobante, camposCambiados, fechaDePeriodo } = require('../services/reglasContables');
+
+// Marcar como pagado no altera los libros; cambiar estos si.
+const CAMPOS_CONTABLES = ['rut', 'nombre', 'periodo', 'montoBruto', 'retencion', 'montoLiquido'];
 
 const router = Router();
 const writeLimiter = rateLimit({
@@ -65,10 +69,12 @@ router.post('/', authenticateToken, writeLimiter, validate(honorarioCreateSchema
         // solo se respeta si esta libre.
         const idOcupado = id ? await prisma.honorario.findUnique({ where: { id }, select: { id: true } }) : null;
         const honorarioId = (id && !idOcupado) ? id : require('crypto').randomUUID();
+        await exigirPeriodosAbiertos(prisma, data.empresaId, [fechaDePeriodo(data.periodo)]);
         const honorario = await prisma.honorario.create({ data: { id: honorarioId, ...data } });
         await auditLog(req.usuario.id, 'CREAR', 'Honorario', honorario.id, req.body, req.ip, req.headers['user-agent']);
         res.status(201).json(honorario);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error creando honorario');
         res.status(500).json({ error: 'Error al crear honorario' });
     }
@@ -76,17 +82,24 @@ router.post('/', authenticateToken, writeLimiter, validate(honorarioCreateSchema
 
 router.put('/:id', authenticateToken, writeLimiter, validate(honorarioCreateSchema.partial()), async (req, res) => {
     try {
-        const actual = await prisma.honorario.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        const actual = await prisma.honorario.findUnique({ where: { id: req.params.id } });
         if (!actual) return res.status(404).json({ error: 'Honorario no encontrado' });
         if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
         const data = { ...req.body };
         if ('empresaId' in data && data.empresaId !== actual.empresaId) return res.status(400).json({ error: 'No se puede cambiar la empresa de un honorario' });
         delete data.empresaId;
         if (data.fechaPago) data.fechaPago = new Date(data.fechaPago);
+        const cambios = camposCambiados(actual, data, CAMPOS_CONTABLES);
+        const cambiaAnulacion = data.estado !== undefined && (data.estado === 'anulado') !== (actual.estado === 'anulado');
+        if (cambios.length || cambiaAnulacion) {
+            await exigirSinComprobante(prisma, actual.asientoId, 'El honorario');
+            await exigirPeriodosAbiertos(prisma, actual.empresaId, [fechaDePeriodo(actual.periodo), fechaDePeriodo(data.periodo)]);
+        }
         const honorario = await prisma.honorario.update({ where: { id: req.params.id }, data });
         await auditLog(req.usuario.id, 'ACTUALIZAR', 'Honorario', honorario.id, req.body, req.ip, req.headers['user-agent']);
         res.json(honorario);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error actualizando honorario');
         res.status(500).json({ error: 'Error al actualizar honorario' });
     }
@@ -94,13 +107,16 @@ router.put('/:id', authenticateToken, writeLimiter, validate(honorarioCreateSche
 
 router.delete('/:id', authenticateToken, writeLimiter, async (req, res) => {
     try {
-        const actual = await prisma.honorario.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        const actual = await prisma.honorario.findUnique({ where: { id: req.params.id }, select: { empresaId: true, asientoId: true, periodo: true } });
         if (!actual) return res.status(404).json({ error: 'Honorario no encontrado' });
         if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
+        await exigirSinComprobante(prisma, actual.asientoId, 'El honorario');
+        await exigirPeriodosAbiertos(prisma, actual.empresaId, [fechaDePeriodo(actual.periodo)]);
         await prisma.honorario.delete({ where: { id: req.params.id } });
         await auditLog(req.usuario.id, 'ELIMINAR', 'Honorario', req.params.id, {}, req.ip, req.headers['user-agent']);
         res.json({ message: 'Honorario eliminado' });
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error eliminando honorario');
         res.status(500).json({ error: 'Error al eliminar honorario' });
     }

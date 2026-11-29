@@ -73,10 +73,18 @@ function reducer(state: FacturacionState, action: FacturacionAction): Facturacio
   }
 }
 
+// Crear, editar y borrar pasan por las funciones del contexto, que esperan al
+// servidor. Con dispatch solo se refresca la pantalla.
+export type FacturacionAccionPublica = Extract<FacturacionAction, { type: 'UPDATE_DOCUMENTO' | 'LOAD_FACTURACION' }>;
+
 // ============ CONTEXTO ============
 interface FacturacionContextType {
   state: FacturacionState;
-  dispatch: React.Dispatch<FacturacionAction>;
+  dispatch: React.Dispatch<FacturacionAccionPublica>;
+  guardarDocumento: (doc: DocumentoTributario, esNuevo: boolean) => Promise<void>;
+  eliminarDocumento: (id: string) => Promise<void>;
+  guardarHonorario: (honorario: Honorario, esNuevo: boolean) => Promise<void>;
+  eliminarHonorario: (id: string) => Promise<void>;
 }
 
 const FacturacionContext = createContext<FacturacionContextType | undefined>(undefined);
@@ -135,38 +143,38 @@ export function FacturacionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('scc:login', cargarForzado);
   }, [empresaId, authReady]);
 
-  const dispatch = useCallback((action: FacturacionAction) => {
-    baseDispatch(action);
-    if (!isAuthenticated()) return;
-    const rut = getEmpresaRut();
-
-    switch (action.type) {
-      case 'ADD_DOCUMENTO':
-        saveDocumento(action.payload, rut).catch(e => reportSyncError('crear documento', e));
-        break;
-      case 'BATCH_ADD_DOCUMENTOS':
-        action.payload.forEach(doc => saveDocumento(doc, rut).catch(e => reportSyncError(`crear documento ${doc.numero}`, e)));
-        break;
-      case 'UPDATE_DOCUMENTO':
-        updateDocumento(action.payload.id, action.payload.estado).catch(e => reportSyncError('actualizar documento', e));
-        break;
-      case 'DELETE_DOCUMENTO':
-        deleteDocumento(action.payload).catch(e => reportSyncError('eliminar documento', e));
-        break;
-      case 'ADD_HONORARIO':
-        saveHonorario(action.payload).catch(e => reportSyncError('crear honorario', e));
-        break;
-      case 'UPDATE_HONORARIO':
-        updateHonorario(action.payload).catch(e => reportSyncError('actualizar honorario', e));
-        break;
-      case 'DELETE_HONORARIO':
-        deleteHonorario(action.payload).catch(e => reportSyncError('eliminar honorario', e));
-        break;
+  const guardarDocumento = useCallback(async (doc: DocumentoTributario, esNuevo: boolean) => {
+    if (esNuevo) {
+      const { id } = await saveDocumento(doc, getEmpresaRut());
+      baseDispatch({ type: 'ADD_DOCUMENTO', payload: { ...doc, id } });
+    } else {
+      await updateDocumento(doc, getEmpresaRut());
+      baseDispatch({ type: 'UPDATE_DOCUMENTO', payload: doc });
     }
   }, []);
 
+  const eliminarDocumento = useCallback(async (id: string) => {
+    await deleteDocumento(id);
+    baseDispatch({ type: 'DELETE_DOCUMENTO', payload: id });
+  }, []);
+
+  const guardarHonorario = useCallback(async (honorario: Honorario, esNuevo: boolean) => {
+    if (esNuevo) {
+      const { id } = await saveHonorario(honorario);
+      baseDispatch({ type: 'ADD_HONORARIO', payload: { ...honorario, id } });
+    } else {
+      await updateHonorario(honorario);
+      baseDispatch({ type: 'UPDATE_HONORARIO', payload: honorario });
+    }
+  }, []);
+
+  const eliminarHonorario = useCallback(async (id: string) => {
+    await deleteHonorario(id);
+    baseDispatch({ type: 'DELETE_HONORARIO', payload: id });
+  }, []);
+
   return (
-    <FacturacionContext.Provider value={{ state, dispatch }}>
+    <FacturacionContext.Provider value={{ state, dispatch: baseDispatch, guardarDocumento, eliminarDocumento, guardarHonorario, eliminarHonorario }}>
       {children}
     </FacturacionContext.Provider>
   );

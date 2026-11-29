@@ -2,6 +2,7 @@
 const { logger } = require('../shared');
 const { authenticateToken } = require('../middlewares/authenticate');
 const { requireRole } = require('../middlewares/requireRole');
+const { revisarSesion } = require('../services/estadoSesion');
 const { validate } = require('../middlewares/validate');
 const siiService = require('../siiService');
 const { obtenerRCV, convertirADocumentoTributario } = require('../sii-rcv');
@@ -114,12 +115,14 @@ router.post('/rcv/async', authenticateToken, rcvSyncLimiter, validate(rcvSyncSch
 });
 
 // Autentica por header Authorization o por query ?token= (EventSource no envia headers)
-function authenticateSse(req, res, next) {
+async function authenticateSse(req, res, next) {
     const headerToken = req.headers['authorization']?.split(' ')[1];
     const token = headerToken || req.query.token;
     if (!token) return res.status(401).json({ error: 'Token de autenticacion requerido' });
     try {
         req.usuario = jwt.verify(token, getJwtSecret());
+        const rechazo = await revisarSesion(req.usuario);
+        if (rechazo) return res.status(rechazo.status).json({ error: rechazo.error });
         next();
     } catch {
         return res.status(403).json({ error: 'Token invalido o expirado' });

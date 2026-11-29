@@ -17,8 +17,12 @@ const ORDEN = [
     'Empresa', 'Cuenta', 'Entidad', 'Trabajador', 'ConfigCentralizacionRemuneraciones',
     'AsientoContable', 'DetalleAsiento', 'DocumentoTributario', 'LibroCompra', 'LibroVenta',
     'Honorario', 'ImportacionSII', 'ActivoFijo', 'TesoreriaMovimiento', 'PeriodoContable',
-    'LiquidacionSueldo', 'Documento', 'ArchivoVersion',
+    'LiquidacionSueldo', 'Documento', 'ArchivoVersion', 'TesoreriaSaldo', 'InventarioProducto',
 ];
+
+// Tablas agregadas despues: pueden faltar en un respaldo antiguo, o todavia no
+// existir en la base mientras no se despliega el servidor.
+const TABLAS_NUEVAS = new Set(['TesoreriaSaldo', 'InventarioProducto']);
 
 const minuscula = (m) => m.charAt(0).toLowerCase() + m.slice(1);
 const modeloDmmf = (nombre) => Prisma.dmmf.datamodel.models.find(m => m.name === nombre);
@@ -38,7 +42,12 @@ async function exportarEmpresa(prisma, empresaId) {
     const tablas = { Empresa: [empresa] };
     const conEmpresa = ORDEN.filter(m => m !== 'Empresa' && !HIJOS.some(h => h[0] === m));
     for (const modelo of conEmpresa) {
-        tablas[modelo] = await prisma[minuscula(modelo)].findMany({ where: { empresaId }, orderBy: { [campoId(modelo)]: 'asc' } });
+        try {
+            tablas[modelo] = await prisma[minuscula(modelo)].findMany({ where: { empresaId }, orderBy: { [campoId(modelo)]: 'asc' } });
+        } catch (e) {
+            if (!(TABLAS_NUEVAS.has(modelo) && e.code === 'P2021')) throw e;
+            tablas[modelo] = [];
+        }
     }
     for (const [modelo, fk, padre] of HIJOS) {
         const ids = tablas[padre].map(f => f[campoId(padre)]);
@@ -73,6 +82,7 @@ function verificarRespaldo(respaldo) {
     if (!respaldo.tablas) return { ok: false, errores: [...errores, 'El respaldo no tiene datos'] };
     if (checksum(respaldo.tablas) !== respaldo.checksum) errores.push('El checksum no coincide: el archivo fue modificado o está dañado');
     for (const m of ORDEN) {
+        if (TABLAS_NUEVAS.has(m) && !(m in respaldo.tablas) && respaldo.conteos?.[m] === undefined) continue;
         if (!Array.isArray(respaldo.tablas[m])) errores.push(`Falta la tabla ${m}`);
         else if (respaldo.conteos?.[m] !== respaldo.tablas[m].length) errores.push(`El conteo de ${m} no coincide`);
     }

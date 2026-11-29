@@ -30,6 +30,7 @@ const actualizarMuchos = (tabla) => async ({ where, data }) => {
 };
 
 const prismaFalso = {
+  usuario: { findUnique: async () => ({ activo: true }) },
   asientoContable: {
     findUnique: async ({ where: { id } }) => asientos.find(a => a.id === id) ?? null,
     update: async ({ where: { id }, data }) => {
@@ -38,6 +39,7 @@ const prismaFalso = {
       return { ...a, detalles: [] };
     },
   },
+  periodoContable: { findUnique: async () => null },
   documentoTributario: { updateMany: async (args) => actualizarMuchos(documentos)(args) },
   honorario: { updateMany: async (args) => actualizarMuchos(honorarios)(args) },
   $transaction: async (fn) => fn(prismaFalso),
@@ -55,8 +57,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   asientos = [
-    { id: 'as-10', numero: 10, estado: 'contabilizado', empresaId: 'boston' },
-    { id: 'as-11', numero: 11, estado: 'contabilizado', empresaId: 'boston' },
+    { id: 'as-10', numero: 10, estado: 'contabilizado', empresaId: 'boston', fecha: new Date('2026-05-10') },
+    { id: 'as-11', numero: 11, estado: 'contabilizado', empresaId: 'boston', fecha: new Date('2026-05-10') },
   ];
   documentos = [
     { id: 'doc-1', asientoId: 'as-10', empresaId: 'boston', estado: 'emitido' },

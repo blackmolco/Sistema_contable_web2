@@ -79,7 +79,7 @@ function reducer(state: ContabilidadState, action: ContabilidadAction): Contabil
     case 'DELETE_CUENTA':
       return { ...state, cuentas: state.cuentas.filter(c => c.id !== action.payload) };
     case 'ADD_ASIENTO':
-      return { ...state, asientos: [...state.asientos, action.payload], numeroAsiento: state.numeroAsiento + 1 };
+      return { ...state, asientos: [...state.asientos.filter(a => a.id !== action.payload.id), action.payload], numeroAsiento: Math.max(state.numeroAsiento, action.payload.numero + 1) };
     case 'UPDATE_ASIENTO':
       return { ...state, asientos: state.asientos.map(a => a.id === action.payload.id ? action.payload : a) };
     case 'SET_ESTADO_ASIENTO':
@@ -121,10 +121,18 @@ function reducer(state: ContabilidadState, action: ContabilidadAction): Contabil
   }
 }
 
+// Los comprobantes no se escriben con dispatch: se usan las funciones del
+// contexto, que esperan la respuesta del servidor antes de cambiar la pantalla.
+export type ContabilidadAccionPublica = Exclude<ContabilidadAction,
+  { type: 'ADD_ASIENTO' | 'UPDATE_ASIENTO' | 'SET_ESTADO_ASIENTO' | 'DELETE_ASIENTO' }>;
+
 // ============ CONTEXTO ============
 interface ContabilidadContextType {
   state: ContabilidadState;
-  dispatch: React.Dispatch<ContabilidadAction>;
+  dispatch: React.Dispatch<ContabilidadAccionPublica>;
+  guardarAsiento: (asiento: AsientoContable) => Promise<AsientoContable>;
+  cambiarEstadoAsiento: (id: string, estado: AsientoContable['estado']) => Promise<void>;
+  eliminarAsiento: (id: string) => Promise<void>;
 }
 
 const ContabilidadContext = createContext<ContabilidadContextType | undefined>(undefined);
@@ -206,7 +214,7 @@ export function ContabilidadProvider({ children }: { children: ReactNode }) {
   }, [empresaId, authReady]);
 
   // Dispatch interceptor: sync writes to API
-  const dispatch = useCallback((action: ContabilidadAction) => {
+  const dispatch = useCallback((action: ContabilidadAccionPublica) => {
     baseDispatch(action);
     if (!isAuthenticated()) return;
 
@@ -220,26 +228,40 @@ export function ContabilidadProvider({ children }: { children: ReactNode }) {
       case 'DELETE_CUENTA':
         deleteCuenta(action.payload).catch(e => reportSyncError('eliminar cuenta', e));
         break;
-      case 'ADD_ASIENTO':
-        saveAsiento(action.payload).catch(e => reportSyncError('crear asiento', e));
-        break;
-      case 'UPDATE_ASIENTO':
-        // UPDATE_ASIENTO puede cambiar fecha, glosa y líneas; enviar sólo el
-        // estado hacía que la pantalla pareciera guardar una edición que se
-        // perdía al recargar.
-        saveAsiento(action.payload).catch(e => reportSyncError('actualizar asiento', e));
-        break;
-      case 'SET_ESTADO_ASIENTO':
-        updateAsientoEstado(action.payload.id, action.payload.estado).catch(e => reportSyncError('actualizar estado del asiento', e));
-        break;
-      case 'DELETE_ASIENTO':
-        deleteAsiento(action.payload).catch(e => reportSyncError('eliminar asiento', e));
-        break;
     }
   }, []);
 
+  // Sin respuesta del servidor puede haberse guardado igual: ante un error se
+  // vuelve a leer lo que realmente quedó.
+  const confirmarEnServidor = useCallback(async <T,>(tarea: () => Promise<T>): Promise<T> => {
+    try {
+      return await tarea();
+    } catch (e) {
+      window.dispatchEvent(new Event('scc:login'));
+      throw e;
+    }
+  }, []);
+
+  const guardarAsiento = useCallback((asiento: AsientoContable) => confirmarEnServidor(async () => {
+    const esNuevo = !stateRef.current.asientos.some(a => a.id === asiento.id);
+    const { id, numero } = await saveAsiento(asiento);
+    const guardado = { ...asiento, id, numero };
+    baseDispatch({ type: esNuevo ? 'ADD_ASIENTO' : 'UPDATE_ASIENTO', payload: guardado });
+    return guardado;
+  }), [confirmarEnServidor]);
+
+  const cambiarEstadoAsiento = useCallback((id: string, estado: AsientoContable['estado']) => confirmarEnServidor(async () => {
+    await updateAsientoEstado(id, estado);
+    baseDispatch({ type: 'SET_ESTADO_ASIENTO', payload: { id, estado } });
+  }), [confirmarEnServidor]);
+
+  const eliminarAsiento = useCallback((id: string) => confirmarEnServidor(async () => {
+    await deleteAsiento(id);
+    baseDispatch({ type: 'DELETE_ASIENTO', payload: id });
+  }), [confirmarEnServidor]);
+
   return (
-    <ContabilidadContext.Provider value={{ state, dispatch }}>
+    <ContabilidadContext.Provider value={{ state, dispatch, guardarAsiento, cambiarEstadoAsiento, eliminarAsiento }}>
       {children}
     </ContabilidadContext.Provider>
   );

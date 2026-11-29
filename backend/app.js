@@ -153,6 +153,7 @@ app.use('/api/empresas',               require('./routes/empresas'));
 app.use('/api/tablas-sii',             require('./routes/tablasSii'));
 app.use('/api/usuarios',               require('./routes/usuarios'));
 app.use('/api/indices-previsionales',  require('./routes/indicesPrevisionales'));
+app.use('/api/inventario',              require('./routes/inventario'));
 
 // ============ HEALTH CHECK ENRIQUECIDO ============
 app.get('/api/health', async (req, res) => {
@@ -168,7 +169,9 @@ app.get('/api/health', async (req, res) => {
         checks.lastBackup = getLastBackupInfo();
     } catch {}
 
-    const healthy = checks.db && checks.uploads;
+    // Sin base de datos no hay servicio. El almacenamiento de archivos es
+    // opcional: se informa, pero no marca el servidor como caido.
+    const healthy = checks.db;
     res.status(healthy ? 200 : 503).json({
         status: healthy ? 'ok' : 'degraded',
         timestamp: new Date().toISOString(),

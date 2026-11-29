@@ -24,3 +24,19 @@ describe('estado del comprobante que llega al servidor', () => {
     expect(enviado()).toEqual({ estado: 'contabilizado' });
   });
 });
+
+describe('lo que responde el servidor', () => {
+  it('usa el numero que asigno el servidor, no el de la pantalla', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce({ id: 'a1', numero: 57 });
+    await expect(saveAsiento(asiento('contabilizado'))).resolves.toEqual({ id: 'a1', numero: 57 });
+  });
+
+  it('si el servidor rechaza, el error llega a la pantalla', async () => {
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error('El período 05/2026 está cerrado'));
+    await expect(saveAsiento(asiento('contabilizado'))).rejects.toThrow('cerrado');
+  });
+
+  it('un comprobante sin lineas no se da por guardado', async () => {
+    await expect(saveAsiento({ ...asiento('pendiente'), detalles: [] })).rejects.toThrow('líneas');
+  });
+});

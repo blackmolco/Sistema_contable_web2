@@ -362,12 +362,8 @@ export default function SincronizacionSII() {
 
   // Auto-sync state
   const [rut, setRut]         = useState(state.configuracion?.rut ?? '');
-  const [clave, setClave]     = useState('');
   const [mes, setMes]         = useState(new Date().getMonth() + 1);
   const [anio, setAnio]       = useState(new Date().getFullYear());
-  const [isSyncing, setIsSyncing]       = useState(false);
-  const [syncStep, setSyncStep]         = useState(0);   // 0 = inactivo, 1-5 = paso activo
-  const [syncResult, setSyncResult]     = useState<{ compras: number; ventas: number; docs: Array<{rut:string;nombre:string;total:number;tipo:'venta'|'compra'}>; esReal?: boolean } | null>(null);
   const [nombreArchivo, setNombreArchivo] = useState('');
   const [historialImportaciones, setHistorialImportaciones] = useState<ImportacionSII[]>([]);
   const [revirtiendo, setRevirtiendo] = useState<string | null>(null);
@@ -614,125 +610,6 @@ export default function SincronizacionSII() {
       showToast('warning', 'Cuentas por clasificar',
         `${sinCuentaAsignada} compra(s) quedaron en "Otros Gastos No Operacionales" por no tener cuenta asignada — reclasifícalas en Asientos Contables.`);
     }
-  };
-
-  // ── Verificar si el backend está disponible ──────────────────────────────────
-  const checkBackend = async (): Promise<boolean> => {
-    try {
-      const r = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
-      return r.ok;
-    } catch {
-      return false;
-    }
-  };
-
-  // ── Sync REAL vía backend (Playwright + SII) ──────────────────────────────
-  const handleSync = () => {
-    if (!rut.trim() || !clave.trim()) {
-      showToast('error', 'Faltan credenciales', 'Ingrese RUT empresa y Clave Tributaria.');
-      return;
-    }
-    setIsSyncing(true);
-    setSyncResult(null);
-    setSyncStep(1);
-
-    const delay = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
-    const periodo = `${anio}-${String(mes).padStart(2, '0')}`;
-
-    const runSync = async () => {
-      // Comprobar si el backend está activo
-      setSyncStep(1);
-      const backendOk = await checkBackend();
-
-      if (backendOk) {
-        // ── MODO REAL: llamar al backend ────────────────────────────────────
-        setSyncStep(2); // autenticando
-
-        // Sincronizar ventas Y compras en paralelo
-        const [resVentas, resCompras] = await Promise.all([
-          fetch('/api/sii/rcv', {
-            method : 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body   : JSON.stringify({ rut, clave, periodo, tipo: 'ventas' }),
-            signal : AbortSignal.timeout(90_000), // el scraper puede tardar ~60s
-          }),
-          (async () => {
-            await delay(1500); // leve offset para no sobrecargar el SII
-            setSyncStep(3);
-            return fetch('/api/sii/rcv', {
-              method : 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body   : JSON.stringify({ rut, clave, periodo, tipo: 'compras' }),
-              signal : AbortSignal.timeout(90_000),
-            });
-          })(),
-        ]);
-
-        setSyncStep(4); // procesando
-
-        // Manejar errores HTTP
-        if (!resVentas.ok || !resCompras.ok) {
-          const errRes  = !resVentas.ok ? resVentas : resCompras;
-          const errData = await errRes.json().catch(() => ({}));
-          const code    = errData.code || 'ERROR';
-
-          if (code === 'CAPTCHA') {
-            throw Object.assign(new Error('CAPTCHA'), {
-              userMsg: 'El SII requiere resolución de captcha. Use la pestaña "Importar CSV" con el archivo descargado manualmente.',
-            });
-          }
-          if (code === 'CREDENCIALES_INVALIDAS') {
-            throw Object.assign(new Error('AUTH'), {
-              userMsg: 'RUT o clave tributaria incorrectos. Verifique sus credenciales.',
-            });
-          }
-          throw new Error(errData.mensaje || 'Error al consultar el SII');
-        }
-
-        const dataVentas  = await resVentas.json();
-        const dataCompras = await resCompras.json();
-
-        const todosLosDocs = [
-          ...(dataVentas.documentos  || []),
-          ...(dataCompras.documentos || []),
-        ];
-
-        dispatch({ type: 'BATCH_ADD_DOCUMENTOS', payload: todosLosDocs as any });
-
-        await delay(500); setSyncStep(5); await delay(300);
-
-        const previewDocs = [
-          ...(dataVentas.documentos  || []).slice(0, 4).map((d: any) => ({ rut: d.rutCliente, nombre: d.razonSocialCliente, total: d.total, tipo: 'venta'  as const })),
-          ...(dataCompras.documentos || []).slice(0, 3).map((d: any) => ({ rut: d.rutCliente, nombre: d.razonSocialCliente, total: d.total, tipo: 'compra' as const })),
-        ];
-
-        setSyncResult({
-          ventas : dataVentas.total  || 0,
-          compras: dataCompras.total || 0,
-          docs   : previewDocs,
-          esReal : true,
-        });
-        setClave('');
-        showToast('success', '✅ Sincronización real completada',
-          `${dataVentas.total} ventas y ${dataCompras.total} compras importadas desde el SII.`);
-
-      } else {
-        // Nunca se inventan documentos: sin backend no hay sincronización.
-        throw Object.assign(new Error('BACKEND_INACTIVO'), {
-          userMsg: 'No hay conexión con el servidor, así que no se importó nada. Reintenta en unos minutos o usa la pestaña "Importar CSV".',
-        });
-      }
-    };
-
-    runSync()
-      .catch((err) => {
-        const msg = (err as any).userMsg || err.message || 'Error inesperado';
-        showToast('error', 'Error de sincronización', msg);
-      })
-      .finally(() => {
-        setIsSyncing(false);
-        setSyncStep(0);
-      });
   };
 
   // Las notas de crédito (código SII 61) restan del período: el RCV las trae

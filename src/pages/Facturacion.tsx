@@ -1,9 +1,11 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   Plus, Search, Edit2, Trash2, Eye, Download, FileText,
   X, TrendingUp, TrendingDown, ArrowRightLeft, FileCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useQuitarRegistro } from '../hooks/useQuitarRegistro';
+import { comprobanteVigente } from '../utils/comprobantes';
 import { Card, Badge } from '../components/ui/Cards';
 import { Button, Input, Select } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
@@ -46,7 +48,10 @@ function getTipoLabel(tipo: string) {
 
 // ─── Componente principal ─────────────────────────────────────────────────────
 export default function Facturacion() {
-  const { state, dispatch, showToast } = useApp();
+  const { state, showToast, guardarDocumento, eliminarDocumento } = useApp();
+  const quitar = useQuitarRegistro();
+  const [guardando, setGuardando] = useState(false);
+  const idNuevo = useRef<string | null>(null);
 
   // Filtros
   const [searchTerm,  setSearchTerm]  = useState('');
@@ -138,6 +143,7 @@ export default function Facturacion() {
 
   // ─── CRUD ─────────────────────────────────────────────────────────────────
   const abrirNuevo = () => {
+    idNuevo.current = null;
     setEditingDoc(null);
     setFormData({
       tipo: 'factura',
@@ -149,6 +155,11 @@ export default function Facturacion() {
   };
 
   const abrirEditar = (doc: DocumentoTributario) => {
+    const asiento = comprobanteVigente(doc.asientoId, state.asientos);
+    if (asiento) {
+      showToast('warning', 'No se puede editar', `Tiene el comprobante ${asiento.numero ? `#${asiento.numero}` : 'asociado'}. Anúlalo con la papelera y vuelve a registrarlo.`);
+      return;
+    }
     setEditingDoc(doc);
     setFormData({ tipo: doc.tipo, receptor: doc.receptor, condicionesPago: doc.condicionesPago, detalles: doc.detalles });
     setShowModal(true);
@@ -180,7 +191,8 @@ export default function Facturacion() {
     return { subtotal, iva, total: subtotal + iva, exento: esExento ? subtotal : 0 };
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (guardando) return;
     const { subtotal, iva, total, exento } = calcularTotalesForm();
     const validation = DocumentoTributarioSchema.safeParse({
       tipo: formData.tipo,
@@ -197,7 +209,7 @@ export default function Facturacion() {
     if (formData.detalles.length === 0) { showToast('error', 'Error', 'Agregue al menos una línea'); return; }
 
     const doc: DocumentoTributario = {
-      id: editingDoc?.id || generateId(),
+      id: editingDoc?.id || (idNuevo.current ??= generateId()),
       tipo: formData.tipo,
       numero: editingDoc?.numero || state.numeroDocumento,
       serie: 'F',
@@ -210,15 +222,23 @@ export default function Facturacion() {
       libro: COMPRA_TIPOS.has(formData.tipo) ? 'compras' : 'ventas',
     };
 
-    dispatch({ type: editingDoc ? 'UPDATE_DOCUMENTO' : 'ADD_DOCUMENTO', payload: doc });
-    showToast('success', 'Éxito', editingDoc ? 'Documento actualizado' : 'Documento emitido');
-    setShowModal(false);
+    setGuardando(true);
+    try {
+      await guardarDocumento({ ...editingDoc, ...doc, estado: editingDoc?.estado ?? doc.estado, libro: editingDoc?.libro ?? doc.libro }, !editingDoc);
+      showToast('success', 'Éxito', editingDoc ? 'Documento actualizado' : 'Documento emitido');
+      setShowModal(false);
+    } catch (e) {
+      showToast('error', 'No se guardó el documento', e instanceof Error ? e.message : 'Error inesperado');
+    } finally {
+      setGuardando(false);
+    }
   };
 
-  const handleEliminar = (doc: DocumentoTributario) => {
-    dispatch({ type: 'DELETE_DOCUMENTO', payload: doc.id });
-    showToast('success', 'Eliminado', 'Documento eliminado');
-  };
+  const handleEliminar = (doc: DocumentoTributario) => quitar({
+    asientoId: doc.asientoId,
+    nombre: `El documento N° ${doc.numero} de ${doc.receptor.razonSocial || 'sin nombre'}`,
+    eliminar: () => eliminarDocumento(doc.id),
+  });
 
   // ─── Render ────────────────────────────────────────────────────────────────
   const tabCls = (v: typeof filtroLibro) =>

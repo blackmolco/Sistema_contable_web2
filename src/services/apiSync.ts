@@ -298,8 +298,11 @@ export async function fetchAsientos(): Promise<AsientoContable[]> {
 
 const BACKEND_ESTADO_ASIENTO = ['pendiente', 'contabilizado', 'anulado'] as const;
 
-export async function saveAsiento(asiento: AsientoContable): Promise<void> {
-  if (!isAuthenticated()) return;
+const SIN_SESION = 'Tu sesión terminó. Vuelve a ingresar y guarda de nuevo.';
+
+/** Devuelve el id y el número que asignó el servidor. */
+export async function saveAsiento(asiento: AsientoContable): Promise<{ id: string; numero: number }> {
+  if (!isAuthenticated()) throw new Error(SIN_SESION);
   const estadoMapped = estadoToBackend[asiento.estado] ?? 'pendiente';
   const estado = (BACKEND_ESTADO_ASIENTO as readonly string[]).includes(estadoMapped) ? estadoMapped : 'pendiente';
   const fecha = toValidFecha(asiento.fecha);
@@ -313,8 +316,8 @@ export async function saveAsiento(asiento: AsientoContable): Promise<void> {
     nombreAuxiliar: d.nombreAuxiliar || null,
     documentoId: d.documentoId || null,
   })).filter(d => d.debe >= 0 && d.haber >= 0);
-  if (detalles.length === 0) return;
-  await apiFetch('/api/asientos', {
+  if (detalles.length === 0) throw new Error('El comprobante no tiene líneas.');
+  const guardado = await apiFetch<{ id?: string; numero?: number }>('/api/asientos', {
     method: 'POST',
     body: JSON.stringify({
       id: asiento.id,
@@ -327,6 +330,7 @@ export async function saveAsiento(asiento: AsientoContable): Promise<void> {
       detalles,
     }),
   });
+  return { id: guardado?.id || asiento.id, numero: guardado?.numero ?? asiento.numero };
 }
 
 export async function updateAsientoEstado(id: string, estado: string): Promise<void> {
@@ -635,17 +639,13 @@ function toValidFecha(fecha: string | undefined | null): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
 }
 
-export async function saveDocumento(doc: DocumentoTributario, rutEmisor: string): Promise<void> {
-  if (!isAuthenticated()) return;
+function cuerpoDocumento(doc: DocumentoTributario, rutEmisor: string) {
   const tipoMapped = tipoDocToBackend[doc.tipo] ?? doc.tipo;
   const tipo = (BACKEND_TIPO_ENUM as readonly string[]).includes(tipoMapped) ? tipoMapped : 'factura';
   const estadoRaw = doc.estado === 'congelado' ? 'emitido' : (doc.estado || 'emitido');
   const estado = (BACKEND_ESTADO_ENUM as readonly string[]).includes(estadoRaw) ? estadoRaw : 'emitido';
   const razonSocial = doc.receptor?.razonSocial;
-  await apiFetch('/api/documentosTributarios', {
-    method: 'POST',
-    body: JSON.stringify({
-      id: doc.id,
+  return {
       tipo,
       empresaId: getEmpresaActivaId(),
       folio: doc.numero || 1,
@@ -663,15 +663,23 @@ export async function saveDocumento(doc: DocumentoTributario, rutEmisor: string)
       tipoTransaccion: doc.libro === 'compras' ? 'compra' : 'venta',
       glosa: null,
       documentoReferenciaId: doc.documentoReferenciaId || null,
-    }),
-  });
+  };
 }
 
-export async function updateDocumento(id: string, estado: string): Promise<void> {
-  await apiFetch(`/api/documentosTributarios/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify({ estado: estado === 'congelado' ? 'emitido' : estado }),
+export async function saveDocumento(doc: DocumentoTributario, rutEmisor: string): Promise<{ id: string }> {
+  if (!isAuthenticated()) throw new Error(SIN_SESION);
+  const guardado = await apiFetch<{ id?: string }>('/api/documentosTributarios', {
+    method: 'POST',
+    body: JSON.stringify({ id: doc.id, ...cuerpoDocumento(doc, rutEmisor) }),
   });
+  return { id: guardado?.id || doc.id };
+}
+
+export async function updateDocumento(doc: DocumentoTributario, rutEmisor: string): Promise<void> {
+  if (!isAuthenticated()) throw new Error(SIN_SESION);
+  // Solo se envía lo que la pantalla permite editar: no pisa lo que no carga.
+  const { rutEmisor: _emisor, glosa: _glosa, documentoReferenciaId: _referencia, ...cambios } = cuerpoDocumento(doc, rutEmisor);
+  await apiFetch(`/api/documentosTributarios/${doc.id}`, { method: 'PUT', body: JSON.stringify(cambios) });
 }
 
 export async function contabilizarDocumento(id: string, opciones: { cuentaGastoId?: string; cuentaIngresoId?: string }): Promise<{ documento: DocumentoTributario; asiento: AsientoContable }> {
@@ -707,9 +715,9 @@ export async function fetchHonorarios(): Promise<Honorario[]> {
   }));
 }
 
-export async function saveHonorario(h: Honorario): Promise<void> {
-  if (!isAuthenticated()) return;
-  await apiFetch('/api/honorarios', {
+export async function saveHonorario(h: Honorario): Promise<{ id: string }> {
+  if (!isAuthenticated()) throw new Error(SIN_SESION);
+  const guardado = await apiFetch<{ id?: string }>('/api/honorarios', {
     method: 'POST',
     body: JSON.stringify({
       id: h.id,
@@ -725,6 +733,7 @@ export async function saveHonorario(h: Honorario): Promise<void> {
       estado: h.estado || 'pendiente',
     }),
   });
+  return { id: guardado?.id || h.id };
 }
 
 export async function updateHonorario(h: Honorario): Promise<void> {

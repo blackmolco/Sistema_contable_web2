@@ -46,19 +46,6 @@ export interface ProductoInventario {
   activo: boolean;
 }
 
-export interface MovimientoInventario {
-  id: string;
-  productoId: string;
-  tipo: 'entrada' | 'salida' | 'ajuste' | 'devolucion';
-  cantidad: number;
-  stockAnterior: number;
-  stockNuevo: number;
-  motivo: string;
-  documento?: string;
-  fecha: string;
-  usuario: string;
-}
-
 export interface AlertaStock {
   producto: ProductoInventario;
   tipo: 'minimo' | 'agotado' | 'exceso';
@@ -67,17 +54,20 @@ export interface AlertaStock {
 
 // ===== TESORERIA STORE =====
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import { formatCurrency } from '../utils/calculos';
+import * as api from '../services/cajaInventarioApi';
+
+const motivo = (e: unknown) => (e instanceof Error ? e.message : 'No se pudo cargar desde el servidor');
 
 interface TesoreriaState {
   flujoCaja: FlujoCaja[];
   saldoInicial: number;
-  setFlujoCaja: (flujo: FlujoCaja[]) => void;
-  agregarMovimiento: (m: Omit<FlujoCaja, 'id'>) => FlujoCaja;
-  actualizarMovimiento: (id: string, datos: Partial<FlujoCaja>) => FlujoCaja | null;
-  eliminarMovimiento: (id: string) => boolean;
-  setSaldoInicial: (monto: number) => void;
+  errorCarga: string | null;
+  cargar: () => Promise<void>;
+  agregarMovimiento: (m: Omit<FlujoCaja, 'id'>) => Promise<void>;
+  actualizarMovimiento: (id: string, datos: Omit<FlujoCaja, 'id'>) => Promise<void>;
+  eliminarMovimiento: (id: string) => Promise<void>;
+  setSaldoInicial: (monto: number) => Promise<void>;
   calcularSaldoProyectado: (fecha?: string) => number;
   proyectarFlujo: (dias?: number) => ProyeccionFlujo[];
   detectarAnomalias: () => AlertaTesoreria[];
@@ -85,43 +75,39 @@ interface TesoreriaState {
 }
 
 export const useTesoreriaStore = create<TesoreriaState>()(
-  persist(
     (set, get) => ({
       flujoCaja: [],
       saldoInicial: 0,
+      errorCarga: null,
 
-      setFlujoCaja: (flujo) => set({ flujoCaja: flujo }),
-
-      agregarMovimiento: (m) => {
-        const n: FlujoCaja = { id: `flux_${Date.now()}`, ...m };
-        set((s) => ({ flujoCaja: [...s.flujoCaja, n] }));
-        return n;
+      cargar: async () => {
+        try {
+          const [flujoCaja, saldoInicial] = await Promise.all([api.fetchMovimientos(), api.fetchSaldoInicial()]);
+          set({ flujoCaja, saldoInicial, errorCarga: null });
+        } catch (e) {
+          set({ errorCarga: motivo(e) });
+        }
       },
 
-      actualizarMovimiento: (id, datos) => {
-        let r: FlujoCaja | null = null;
-        set((s) => {
-          const i = s.flujoCaja.findIndex((f) => f.id === id);
-          if (i === -1) return s;
-          r = { ...s.flujoCaja[i], ...datos };
-          const f = [...s.flujoCaja];
-          f[i] = r;
-          return { flujoCaja: f };
-        });
-        return r;
+      agregarMovimiento: async (m) => {
+        const nuevo = await api.crearMovimiento(m);
+        set((s) => ({ flujoCaja: [nuevo, ...s.flujoCaja] }));
       },
 
-      eliminarMovimiento: (id) => {
-        let r = false;
-        set((s) => {
-          const f = s.flujoCaja.filter((x) => x.id !== id);
-          r = f.length < s.flujoCaja.length;
-          return { flujoCaja: f };
-        });
-        return r;
+      actualizarMovimiento: async (id, datos) => {
+        const guardado = await api.editarMovimiento(id, datos);
+        set((s) => ({ flujoCaja: s.flujoCaja.map((f) => (f.id === id ? guardado : f)) }));
       },
 
-      setSaldoInicial: (monto) => set({ saldoInicial: monto }),
+      eliminarMovimiento: async (id) => {
+        await api.borrarMovimiento(id);
+        set((s) => ({ flujoCaja: s.flujoCaja.filter((f) => f.id !== id) }));
+      },
+
+      setSaldoInicial: async (monto) => {
+        await api.guardarSaldoInicial(monto);
+        set({ saldoInicial: monto });
+      },
 
       calcularSaldoProyectado: (fecha) => {
         const { flujoCaja, saldoInicial } = get();
@@ -182,86 +168,48 @@ export const useTesoreriaStore = create<TesoreriaState>()(
         if (saldo > 10000000) s.push('Evaluar inversiones a corto plazo');
         return s;
       },
-    }),
-    { name: 'tesoreria-storage', partialize: (st) => ({ flujoCaja: st.flujoCaja, saldoInicial: st.saldoInicial }) }
-  )
+    })
 );
 
-// ===== INVENTARIO STORE (migrado de InventarioService) =====
-
-const CATEGORIAS_DEFAULT = [
-  { id: 'cat_1', nombre: 'Mercaderia', descripcion: 'Productos para venta', color: '#3B82F6' },
-  { id: 'cat_2', nombre: 'Materia Prima', descripcion: 'Materiales de produccion', color: '#10B981' },
-  { id: 'cat_3', nombre: 'Suministros', descripcion: 'Articulos de oficina', color: '#F59E0B' },
-  { id: 'cat_4', nombre: 'Activos', descripcion: 'Bienes de uso', color: '#6366F1' },
-  { id: 'cat_5', nombre: 'Otros', descripcion: 'Otros productos', color: '#64748B' },
-];
-
-function getProductosDemo(): ProductoInventario[] {
-  return [
-    { id: 'prod_001', codigo: 'MER-001', nombre: 'Notebook Profesional', descripcion: 'Notebook 15.6 i5 8GB 256GB SSD', categoria: 'Mercaderia', unidad: 'UND', precioCosto: 450000, precioVenta: 599000, stockActual: 15, stockMinimo: 5, ubicacion: 'Bodega A-1', proveedor: 'Tech Chile S.A.', activo: true },
-    { id: 'prod_002', codigo: 'SUM-001', nombre: 'Resma Papel A4', descripcion: 'Resma de papel bond A4 75gr', categoria: 'Suministros', unidad: 'RES', precioCosto: 3500, precioVenta: 5500, stockActual: 50, stockMinimo: 20, ubicacion: 'Estante B-3', proveedor: 'Office Depot', activo: true },
-    { id: 'prod_003', codigo: 'MER-002', nombre: 'Mouse Inalambrico', descripcion: 'Mouse bluetooth ergonomico', categoria: 'Mercaderia', unidad: 'UND', precioCosto: 8500, precioVenta: 15990, stockActual: 3, stockMinimo: 10, ubicacion: 'Bodega A-2', proveedor: 'Tech Chile S.A.', activo: true },
-    { id: 'prod_004', codigo: 'MAT-001', nombre: 'Cable HDMI 2m', descripcion: 'Cable HDMI alta velocidad 2 metros', categoria: 'Materia Prima', unidad: 'UND', precioCosto: 4200, precioVenta: 8900, stockActual: 25, stockMinimo: 10, ubicacion: 'Bodega B-1', proveedor: 'Importadora Tech', activo: true },
-  ];
-}
+// ===== INVENTARIO STORE =====
 
 interface InventarioState {
   productos: ProductoInventario[];
-  movimientos: MovimientoInventario[];
-  categorias: { id: string; nombre: string; descripcion: string; color: string }[];
-  setProductos: (p: ProductoInventario[]) => void;
-  agregarProducto: (p: Omit<ProductoInventario, 'id' | 'activo'>) => ProductoInventario;
-  actualizarProducto: (id: string, datos: Partial<ProductoInventario>) => ProductoInventario | null;
-  eliminarProducto: (id: string) => boolean;
-  registrarMovimiento: (m: Omit<MovimientoInventario, 'id'>) => MovimientoInventario;
+  errorCarga: string | null;
+  cargar: () => Promise<void>;
+  agregarProducto: (p: Omit<ProductoInventario, 'id'>) => Promise<void>;
+  actualizarProducto: (id: string, datos: Omit<ProductoInventario, 'id'>) => Promise<void>;
+  eliminarProducto: (id: string) => Promise<void>;
   verificarAlertas: () => AlertaStock[];
   getResumen: () => { totalProductos: number; totalValorizado: number; bajoStock: number; agotados: number };
-  buscarProductos: (termino: string) => ProductoInventario[];
 }
 
 export const useInventarioStore = create<InventarioState>()(
-  persist(
     (set, get) => ({
       productos: [],
-      movimientos: [],
-      categorias: CATEGORIAS_DEFAULT,
+      errorCarga: null,
 
-      setProductos: (p) => set({ productos: p }),
+      cargar: async () => {
+        try {
+          set({ productos: await api.fetchProductos(), errorCarga: null });
+        } catch (e) {
+          set({ errorCarga: motivo(e) });
+        }
+      },
 
-      agregarProducto: (datos) => {
-        const nuevo: ProductoInventario = { id: `prod_${Date.now()}`, ...datos, activo: true };
+      agregarProducto: async (datos) => {
+        const nuevo = await api.crearProducto(datos);
         set((s) => ({ productos: [...s.productos, nuevo] }));
-        return nuevo;
       },
 
-      actualizarProducto: (id, datos) => {
-        let r: ProductoInventario | null = null;
-        set((s) => {
-          const i = s.productos.findIndex((p) => p.id === id);
-          if (i === -1) return s;
-          r = { ...s.productos[i], ...datos };
-          const p = [...s.productos];
-          p[i] = r;
-          return { productos: p };
-        });
-        return r;
+      actualizarProducto: async (id, datos) => {
+        const guardado = await api.editarProducto(id, datos);
+        set((s) => ({ productos: s.productos.map((p) => (p.id === id ? guardado : p)) }));
       },
 
-      eliminarProducto: (id) => {
-        let r = false;
-        set((s) => {
-          const f = s.productos.filter((p) => p.id !== id);
-          r = f.length < s.productos.length;
-          return { productos: f };
-        });
-        return r;
-      },
-
-      registrarMovimiento: (mov) => {
-        const n: MovimientoInventario = { id: `mov_${Date.now()}`, ...mov };
-        set((s) => ({ movimientos: [n, ...s.movimientos].slice(0, 500) }));
-        return n;
+      eliminarProducto: async (id) => {
+        await api.borrarProducto(id);
+        set((s) => ({ productos: s.productos.filter((p) => p.id !== id) }));
       },
 
       verificarAlertas: () => {
@@ -277,11 +225,6 @@ export const useInventarioStore = create<InventarioState>()(
 
 
 
-      exportarInventario: () => {
-        const { productos } = get();
-        return JSON.stringify(productos, null, 2);
-      },
-
       getResumen: () => {
         const { productos } = get();
         const activos = productos.filter((p) => p.activo);
@@ -292,22 +235,5 @@ export const useInventarioStore = create<InventarioState>()(
           agotados: activos.filter((p) => p.stockActual <= 0).length,
         };
       },
-
-      buscarProductos: (termino) => {
-        const t = termino.toLowerCase();
-        return get().productos.filter((p) =>
-          p.codigo.toLowerCase().includes(t) || p.nombre.toLowerCase().includes(t)
-        );
-      },
-    }),
-    {
-      name: 'inventario-storage',
-      partialize: (st) => ({ productos: st.productos, movimientos: st.movimientos }),
-      onRehydrateStorage: () => (state) => {
-        if (state && state.productos.length === 0) {
-          state.setProductos(getProductosDemo());
-        }
-      },
-    }
-  )
+    })
 );

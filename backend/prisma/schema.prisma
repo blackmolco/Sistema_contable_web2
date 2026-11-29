@@ -539,6 +539,33 @@ model TesoreriaMovimiento {
   @@index([fecha])
 }
 
+// Saldo con que parte la tesoreria de cada empresa.
+model TesoreriaSaldo {
+  empresaId     String   @id
+  saldoInicial  Float    @default(0)
+  actualizadoEn DateTime @updatedAt
+}
+
+model InventarioProducto {
+  id          String   @id @default(uuid())
+  empresaId   String
+  codigo      String
+  nombre      String
+  descripcion String   @default("")
+  categoria   String
+  unidad      String   @default("UND")
+  precioCosto Float    @default(0)
+  precioVenta Float    @default(0)
+  stockActual Float    @default(0)
+  stockMinimo Float    @default(0)
+  ubicacion   String?
+  proveedor   String?
+  activo      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@unique([empresaId, codigo])
+}
+
 // ============ DOCUMENTOS Y ARCHIVOS ============
 
 model Documento {

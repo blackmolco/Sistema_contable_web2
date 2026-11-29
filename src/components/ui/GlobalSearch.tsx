@@ -108,7 +108,6 @@ const SYSTEM_ITEMS: Omit<SearchResult, 'tipo'>[] = [
 
   // --- ACCIONES DIRECTAS ---
   { id: 'a_crear_asiento', titulo: 'Crear Asiento Contable', subtitulo: 'Abrir directamente el módulo de asientos contables listo para registrar', ruta: '/asientos', categoria: 'Acciones', icon: 'PlusCircle', actionId: 'crear_asiento' },
-  { id: 'a_sinc_banco', titulo: 'Sincronizar Banco (Fintoc)', subtitulo: 'Conectar cuenta bancaria para importar transacciones de cartola', ruta: '/conciliacion', categoria: 'Acciones', icon: 'RefreshCw', actionId: 'sincronizar_banco' },
   { id: 'a_verificar_log', titulo: 'Verificar integridad de bitácora', subtitulo: 'Correr algoritmo de integridad y firma del log de auditoría', ruta: '/auditoria', categoria: 'Acciones', icon: 'ShieldAlert', actionId: 'verificar_bitacora' },
   { id: 'a_calcular_hon', titulo: 'Calcular Honorario Líquido', subtitulo: 'Ejecutar calculadora rápida de retención de boletas de honorarios', ruta: '/calculadora', categoria: 'Acciones', icon: 'Calculator', actionId: 'calcular_honorario' },
   { id: 'a_descargar_tablas', titulo: 'Descargar Tablas Tributarias SII', subtitulo: 'Sincronizar y actualizar UF/UTM del SII con mindicador.cl', ruta: '/tablas-sii', categoria: 'Acciones', icon: 'RefreshCw', actionId: 'descargar_tablas' },

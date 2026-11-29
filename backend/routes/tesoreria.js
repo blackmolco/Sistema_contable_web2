@@ -62,5 +62,63 @@ router.post('/', authenticateToken, writeLimiter, validate(tesoreriaSchema), asy
     }
 });
 
+const saldoSchema = z.object({ empresaId: z.string().min(1), saldoInicial: z.number().min(-1e14).max(1e14) });
+// La empresa de un movimiento no se cambia.
+const editarSchema = tesoreriaSchema.omit({ empresaId: true }).partial();
+
+router.get('/saldo', authenticateToken, async (req, res) => {
+    try {
+        const empresaId = req.query.empresaId || req.usuario.empresaId || null;
+        if (!exigirAccesoEmpresa(req, res, empresaId)) return;
+        const fila = await prisma.tesoreriaSaldo.findUnique({ where: { empresaId } });
+        res.json({ saldoInicial: fila?.saldoInicial ?? 0 });
+    } catch (err) {
+        logger.error({ err }, 'Error obteniendo saldo inicial');
+        res.status(500).json({ error: 'Error al obtener el saldo inicial' });
+    }
+});
+
+router.put('/saldo', authenticateToken, writeLimiter, validate(saldoSchema), async (req, res) => {
+    try {
+        const { empresaId, saldoInicial } = req.body;
+        if (!exigirAccesoEmpresa(req, res, empresaId)) return;
+        await prisma.tesoreriaSaldo.upsert({ where: { empresaId }, create: { empresaId, saldoInicial }, update: { saldoInicial } });
+        await auditLog(req.usuario.id, 'ACTUALIZAR', 'TesoreriaSaldo', empresaId, { saldoInicial }, req.ip, req.headers['user-agent']);
+        res.json({ saldoInicial });
+    } catch (err) {
+        logger.error({ err }, 'Error guardando saldo inicial');
+        res.status(500).json({ error: 'Error al guardar el saldo inicial' });
+    }
+});
+
+router.put('/:id', authenticateToken, writeLimiter, validate(editarSchema), async (req, res) => {
+    try {
+        const actual = await prisma.tesoreriaMovimiento.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        if (!actual) return res.status(404).json({ error: 'Movimiento no encontrado' });
+        if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
+        const data = req.body.fecha ? { ...req.body, fecha: new Date(req.body.fecha) } : req.body;
+        const mov = await prisma.tesoreriaMovimiento.update({ where: { id: req.params.id }, data });
+        await auditLog(req.usuario.id, 'ACTUALIZAR', 'TesoreriaMovimiento', mov.id, req.body, req.ip, req.headers['user-agent']);
+        res.json(mov);
+    } catch (err) {
+        logger.error({ err }, 'Error actualizando movimiento tesoreria');
+        res.status(500).json({ error: 'Error al actualizar el movimiento' });
+    }
+});
+
+router.delete('/:id', authenticateToken, writeLimiter, async (req, res) => {
+    try {
+        const actual = await prisma.tesoreriaMovimiento.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        if (!actual) return res.status(404).json({ error: 'Movimiento no encontrado' });
+        if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
+        await prisma.tesoreriaMovimiento.delete({ where: { id: req.params.id } });
+        await auditLog(req.usuario.id, 'ELIMINAR', 'TesoreriaMovimiento', req.params.id, {}, req.ip, req.headers['user-agent']);
+        res.json({ message: 'Movimiento eliminado' });
+    } catch (err) {
+        logger.error({ err }, 'Error eliminando movimiento tesoreria');
+        res.status(500).json({ error: 'Error al eliminar el movimiento' });
+    }
+});
+
 module.exports = router;
 

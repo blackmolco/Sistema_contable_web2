@@ -242,7 +242,6 @@ type AppAction =
 
 const CONTABILIDAD_ACTIONS = new Set([
   'ADD_CUENTA', 'UPDATE_CUENTA', 'DELETE_CUENTA',
-  'ADD_ASIENTO', 'UPDATE_ASIENTO', 'SET_ESTADO_ASIENTO', 'DELETE_ASIENTO',
   'ADD_REGISTRO_VENTA', 'ADD_REGISTRO_COMPRA', 'SET_RUT_CUENTA',
   'ADD_PLANTILLA', 'UPDATE_PLANTILLA', 'DELETE_PLANTILLA', 'INCREMENT_USO_PLANTILLA',
 ]);
@@ -253,8 +252,7 @@ const REMUNERACIONES_ACTIONS = new Set([
 ]);
 
 const FACTURACION_ACTIONS = new Set([
-  'ADD_DOCUMENTO', 'BATCH_ADD_DOCUMENTOS', 'UPDATE_DOCUMENTO', 'DELETE_DOCUMENTO',
-  'ADD_HONORARIO', 'UPDATE_HONORARIO', 'DELETE_HONORARIO',
+  'UPDATE_DOCUMENTO',
 ]);
 
 const CLIENTES_ACTIONS = new Set([
@@ -269,9 +267,9 @@ const ENTIDADES_ACTIONS = new Set([
 ]);
 
 export function useApp() {
-  const { state: contabilidad, dispatch: dContabilidad } = useContabilidad();
+  const { state: contabilidad, dispatch: dContabilidad, guardarAsiento, cambiarEstadoAsiento, eliminarAsiento } = useContabilidad();
   const { state: remuneraciones, dispatch: dRemuneraciones } = useRemuneraciones();
-  const { state: facturacion, dispatch: dFacturacion } = useFacturacion();
+  const { state: facturacion, dispatch: dFacturacion, guardarDocumento, eliminarDocumento, guardarHonorario, eliminarHonorario } = useFacturacion();
   const { state: clientesState, dispatch: dClientes } = useClientes();
   const { state: entidadesState, dispatch: dEntidades } = useEntidades();
   const { state: ui, dispatch: dUI } = useUI();
@@ -331,5 +329,9 @@ export function useApp() {
     }
   };
 
-  return { state, dispatch, showToast, marcarNotificacionLeida: marcarLeida };
+  return {
+    state, dispatch, showToast, marcarNotificacionLeida: marcarLeida,
+    guardarAsiento, cambiarEstadoAsiento, eliminarAsiento,
+    guardarDocumento, eliminarDocumento, guardarHonorario, eliminarHonorario,
+  };
 }

@@ -8,6 +8,10 @@ const rateLimit = require('express-rate-limit');
 const { exigirAccesoEmpresa, esAdmin } = require('../middlewares/empresaAccess');
 const { lineasParaDocumento, crearAsiento } = require('../services/generarAsiento');
 const { exigirPeriodoAbierto } = require('../services/periodos');
+const { exigirPeriodosAbiertos, exigirSinComprobante, camposCambiados, conflicto } = require('../services/reglasContables');
+
+// Cambiar cualquiera de estos altera los libros.
+const CAMPOS_CONTABLES = ['tipo', 'folio', 'tipoTransaccion', 'rutReceptor', 'razonSocialReceptor', 'fechaEmision', 'montoNeto', 'montoExento', 'iva', 'montoTotal'];
 
 const router = Router();
 const writeLimiter = rateLimit({
@@ -114,13 +118,21 @@ router.post('/', authenticateToken, writeLimiter, validate(docTributarioSchema),
         // en cuentas.js/entidades.js.
         const existente = await prisma.documentoTributario.findFirst({
             where: { tipo: data.tipo, folio: data.folio, tipoTransaccion: data.tipoTransaccion, empresaId },
-            select: { id: true },
+            select: { id: true, estado: true, asientoId: true, fechaEmision: true },
         });
 
         let doc;
         if (existente) {
-            doc = await prisma.documentoTributario.update({ where: { id: existente.id }, data });
+            // Solo se reescribe el mismo registro (reintento) o uno anulado que
+            // se vuelve a ingresar. Antes un folio repetido pisaba el anterior.
+            if (existente.id !== id && existente.estado !== 'anulado') {
+                throw conflicto(`Ya existe un documento ${data.tipo} N° ${data.folio}. Revisa el número antes de registrarlo.`);
+            }
+            await exigirSinComprobante(prisma, existente.asientoId, 'El documento');
+            await exigirPeriodosAbiertos(prisma, empresaId, [data.fechaEmision, existente.fechaEmision]);
+            doc = await prisma.documentoTributario.update({ where: { id: existente.id }, data: { ...data, asientoId: null } });
         } else {
+            await exigirPeriodosAbiertos(prisma, empresaId, [data.fechaEmision]);
             const idOcupado = id ? await prisma.documentoTributario.findUnique({ where: { id }, select: { id: true } }) : null;
             const docId = (id && !idOcupado) ? id : require('crypto').randomUUID();
             doc = await prisma.documentoTributario.create({ data: { id: docId, ...data } });
@@ -128,6 +140,7 @@ router.post('/', authenticateToken, writeLimiter, validate(docTributarioSchema),
         await auditLog(req.usuario.id, 'CREAR', 'DocumentoTributario', doc.id, { tipo: doc.tipo, folio: doc.folio }, req.ip, req.headers['user-agent']);
         res.status(201).json(doc);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error creando documento tributario');
         res.status(500).json({ error: 'Error al crear documento tributario' });
     }
@@ -216,7 +229,7 @@ router.post('/:id/contabilizar', authenticateToken, writeLimiter, async (req, re
 
 router.put('/:id', authenticateToken, writeLimiter, validate(docTributarioSchema.partial()), async (req, res) => {
     try {
-        const actual = await prisma.documentoTributario.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        const actual = await prisma.documentoTributario.findUnique({ where: { id: req.params.id } });
         if (!actual) return res.status(404).json({ error: 'Documento no encontrado' });
         if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
         // req.body ya pasó por validate(): solo trae las columnas declaradas
@@ -229,10 +242,17 @@ router.put('/:id', authenticateToken, writeLimiter, validate(docTributarioSchema
         if ('empresaId' in req.body && req.body.empresaId !== actual.empresaId) return res.status(400).json({ error: 'No se puede cambiar la empresa de un documento' });
         if (data.fechaEmision) data.fechaEmision = new Date(data.fechaEmision);
         if (data.fechaVencimiento !== undefined) data.fechaVencimiento = data.fechaVencimiento ? new Date(data.fechaVencimiento) : null;
+        const cambios = camposCambiados(actual, data, CAMPOS_CONTABLES);
+        const cambiaAnulacion = data.estado !== undefined && (data.estado === 'anulado') !== (actual.estado === 'anulado');
+        if (cambios.length || cambiaAnulacion) {
+            await exigirSinComprobante(prisma, actual.asientoId, 'El documento');
+            await exigirPeriodosAbiertos(prisma, actual.empresaId, [actual.fechaEmision, data.fechaEmision]);
+        }
         const doc = await prisma.documentoTributario.update({ where: { id: req.params.id }, data });
         await auditLog(req.usuario.id, 'ACTUALIZAR', 'DocumentoTributario', doc.id, data, req.ip, req.headers['user-agent']);
         res.json(doc);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error actualizando documento tributario');
         res.status(500).json({ error: 'Error al actualizar documento tributario' });
     }
@@ -240,7 +260,7 @@ router.put('/:id', authenticateToken, writeLimiter, validate(docTributarioSchema
 
 router.delete('/:id', authenticateToken, writeLimiter, async (req, res) => {
     try {
-        const actual = await prisma.documentoTributario.findUnique({ where: { id: req.params.id }, select: { empresaId: true } });
+        const actual = await prisma.documentoTributario.findUnique({ where: { id: req.params.id }, select: { empresaId: true, asientoId: true, fechaEmision: true } });
         if (!actual) return res.status(404).json({ error: 'Documento no encontrado' });
         // Registros antiguos creados antes de activar el aislamiento por empresa
         // pueden tener empresaId nulo. El administrador puede limpiarlos sin
@@ -250,10 +270,13 @@ router.delete('/:id', authenticateToken, writeLimiter, async (req, res) => {
         } else if (!esAdmin(req.usuario)) {
             return res.status(403).json({ error: 'Solo un administrador puede eliminar un documento sin empresa asociada' });
         }
+        await exigirSinComprobante(prisma, actual.asientoId, 'El documento');
+        if (actual.empresaId) await exigirPeriodosAbiertos(prisma, actual.empresaId, [actual.fechaEmision]);
         await prisma.documentoTributario.delete({ where: { id: req.params.id } });
         await auditLog(req.usuario.id, 'ELIMINAR', 'DocumentoTributario', req.params.id, {}, req.ip, req.headers['user-agent']);
         res.json({ message: 'Documento eliminado' });
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error eliminando documento tributario');
         res.status(500).json({ error: 'Error al eliminar documento tributario' });
     }
@@ -282,10 +305,12 @@ router.get('/libro-compras', authenticateToken, async (req, res) => {
 router.post('/libro-compras', authenticateToken, writeLimiter, validate(libroCompraSchema), async (req, res) => {
     try {
         if (!exigirAccesoEmpresa(req, res, req.body.empresaId)) return;
+        await exigirPeriodoAbierto(prisma, req.body.empresaId, req.body.fecha);
         const registro = await prisma.libroCompra.create({ data: { ...req.body, fecha: new Date(req.body.fecha) } });
         await auditLog(req.usuario.id, 'CREAR', 'LibroCompra', registro.id, req.body, req.ip, req.headers['user-agent']);
         res.status(201).json(registro);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error creando registro libro compras');
         res.status(500).json({ error: 'Error al crear registro' });
     }
@@ -314,10 +339,12 @@ router.get('/libro-ventas', authenticateToken, async (req, res) => {
 router.post('/libro-ventas', authenticateToken, writeLimiter, validate(libroVentaSchema), async (req, res) => {
     try {
         if (!exigirAccesoEmpresa(req, res, req.body.empresaId)) return;
+        await exigirPeriodoAbierto(prisma, req.body.empresaId, req.body.fecha);
         const registro = await prisma.libroVenta.create({ data: { ...req.body, fecha: new Date(req.body.fecha) } });
         await auditLog(req.usuario.id, 'CREAR', 'LibroVenta', registro.id, req.body, req.ip, req.headers['user-agent']);
         res.status(201).json(registro);
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error creando registro libro ventas');
         res.status(500).json({ error: 'Error al crear registro' });
     }

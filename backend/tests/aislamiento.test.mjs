@@ -108,6 +108,10 @@ const CASOS_POR_ID = [
   ['delete', '/api/entidades/' + UUID],
   ['put', '/api/honorarios/' + UUID, { nombre: 'Hack' }],
   ['delete', '/api/honorarios/' + UUID],
+  ['put', '/api/tesoreria/' + UUID, { monto: 1 }],
+  ['delete', '/api/tesoreria/' + UUID],
+  ['put', '/api/inventario/' + UUID, { nombre: 'Hack' }],
+  ['delete', '/api/inventario/' + UUID],
   ['put', '/api/trabajadores/' + UUID, { nombres: 'Hack' }],
   ['delete', '/api/trabajadores/' + UUID],
   ['delete', '/api/trabajadores/liquidaciones/' + UUID],
@@ -118,7 +122,7 @@ const CASOS_POR_ID = [
 
 const CASOS_LISTA_OTRA_EMPRESA = [
   '/api/cuentas', '/api/asientos', '/api/entidades', '/api/trabajadores', '/api/trabajadores/liquidaciones',
-  '/api/honorarios', '/api/documentos-tributarios', '/api/libro-ventas', '/api/libro-compras', '/api/tesoreria',
+  '/api/honorarios', '/api/inventario', '/api/tesoreria/saldo', '/api/documentos-tributarios', '/api/libro-ventas', '/api/libro-compras', '/api/tesoreria',
   '/api/activos-fijos', '/api/periodos', '/api/importaciones-sii', '/api/documentos', '/api/busqueda?q=ab',
   '/api/periodos/checklist?anio=2026&mes=5', '/api/respaldo/empresa',
 ].map(u => [u + (u.includes('?') ? '&' : '?') + 'empresaId=' + EMPRESA_B]);
@@ -127,6 +131,8 @@ const CASOS_ESCRITURA_OTRA_EMPRESA = [
   ['post', '/api/cuentas', { codigo: '9-99', nombre: 'Cuenta ajena', tipo: 'activo', naturaleza: 'deudora', empresaId: EMPRESA_B }],
   ['post', '/api/entidades', { rut: '11.111.111-1', razonSocial: 'Hack', empresaId: EMPRESA_B }],
   ['post', '/api/entidades/bulk', { empresaId: EMPRESA_B, filas: [{ rut: '11.111.111-1', razonSocial: 'Hack' }] }],
+  ['put', '/api/tesoreria/saldo', { empresaId: EMPRESA_B, saldoInicial: 1 }],
+  ['post', '/api/inventario', { codigo: 'X', nombre: 'Ajeno', categoria: 'Otros', empresaId: EMPRESA_B }],
   ['post', '/api/honorarios', { rut: '11.111.111-1', nombre: 'Prestador ajeno', periodo: '2026-05', montoBruto: 100, retencion: 10, montoLiquido: 90, empresaId: EMPRESA_B }],
   ['post', '/api/tesoreria', { fecha: '2026-05-10', tipo: 'entrada', categoria: 'x', descripcion: 'x', monto: 10, origen: 'otro', empresaId: EMPRESA_B }],
   ['put', '/api/periodos', { empresaId: EMPRESA_B, anio: 2026, mes: 5, estado: 'revision' }],

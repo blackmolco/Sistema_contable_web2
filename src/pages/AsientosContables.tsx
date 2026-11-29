@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, Edit2, Trash2, CheckCircle, AlertCircle, Bookmark, BookmarkPlus, Copy, Undo2, Eye } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useGuardarAsiento } from '../hooks/useGuardarAsiento';
 import { Card, Badge } from '../components/ui/Cards';
 import { Button, Input, Select, SearchSelect, MontoInput, Textarea } from '../components/ui/FormElements';
 import { Modal, ConfirmDialog } from '../components/ui/Modal';
@@ -16,7 +17,10 @@ import { documentoDelMes, etiquetasDeSueldo, saldosPorDocumento,trabajadoresAuxi
 import { contabilizarEnLote } from '../utils/informes';
 
 export default function AsientosContables() {
-  const { state, dispatch, showToast } = useApp();
+  const { state, dispatch, showToast, cambiarEstadoAsiento, eliminarAsiento } = useApp();
+  const { guardar, guardando } = useGuardarAsiento();
+  // El mismo id mientras el comprobante no se confirme: reintentar no lo duplica.
+  const idNuevo = useRef<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const asientoIdEnlace = searchParams.get('asientoId');
   const modoEnlace = searchParams.get('modo');
@@ -124,6 +128,7 @@ export default function AsientosContables() {
   };
 
   const cerrarModalEdicion = () => {
+    idNuevo.current = null;
     setShowModal(false);
     const siguientes = new URLSearchParams(searchParams);
     siguientes.delete('asientoId');
@@ -424,7 +429,7 @@ export default function AsientosContables() {
     setFormErrors({});
 
     const nuevoAsiento: AsientoContable = {
-      id: editingAsiento?.id || generateId(),
+      id: editingAsiento?.id || (idNuevo.current ??= generateId()),
       fecha: formData.fecha,
       numero: editingAsiento?.numero || state.numeroAsiento,
       glosa: formData.glosa,
@@ -453,18 +458,32 @@ export default function AsientosContables() {
       return;
     }
 
-    dispatch({ type: editingAsiento ? 'UPDATE_ASIENTO' : 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', comoBorrador ? 'Borrador guardado' : 'Comprobante contabilizado',
-      comoBorrador ? 'Queda pendiente: no entra en los libros ni informes.' : 'Ya figura en los libros e informes.');
-
-    cerrarModalEdicion();
+    const guardado = await guardar(nuevoAsiento, ({ numero }) => comoBorrador
+      ? [`Borrador #${numero} guardado`, 'Queda pendiente: no entra en los libros ni informes.']
+      : [`Comprobante #${numero} contabilizado`, 'Ya figura en los libros e informes.']);
+    // Si falla, el formulario queda abierto con lo escrito.
+    if (guardado) cerrarModalEdicion();
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!confirmDeleteId) return;
-    dispatch({ type: 'DELETE_ASIENTO', payload: confirmDeleteId });
-    showToast('success', 'Éxito', 'Asiento eliminado');
+    const id = confirmDeleteId;
     setConfirmDeleteId(null);
+    try {
+      await eliminarAsiento(id);
+      showToast('success', 'Éxito', 'Asiento eliminado');
+    } catch (e) {
+      showToast('error', 'No se pudo eliminar', e instanceof Error ? e.message : 'Error inesperado');
+    }
+  };
+
+  const contabilizarUno = async (asiento: AsientoContable) => {
+    try {
+      await cambiarEstadoAsiento(asiento.id, 'contabilizado');
+      showToast('success', 'Comprobante contabilizado', `Asiento #${asiento.numero}`);
+    } catch (e) {
+      showToast('error', `El asiento #${asiento.numero} sigue pendiente`, e instanceof Error ? e.message : 'Error inesperado');
+    }
   };
 
   // La anulación se confirma con el servidor ANTES de mostrar el éxito. Antes la
@@ -743,10 +762,7 @@ export default function AsientosContables() {
                       </button>
                       {asiento.estado === 'pendiente' && (
                         <button
-                          onClick={() => {
-                            dispatch({ type: 'SET_ESTADO_ASIENTO', payload: { id: asiento.id, estado: 'contabilizado' } });
-                            showToast('success', 'Comprobante contabilizado', `Asiento #${asiento.numero}`);
-                          }}
+                          onClick={() => contabilizarUno(asiento)}
                           className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-[background-color,color] duration-150"
                           title="Contabilizar y bloquear"
                           aria-label={`Contabilizar asiento #${asiento.numero}`}

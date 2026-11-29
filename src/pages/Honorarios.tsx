@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useQuitarRegistro } from '../hooks/useQuitarRegistro';
 import { Card, Badge } from '../components/ui/Cards';
 import { Button, Input, Select } from '../components/ui/FormElements';
 import { Modal } from '../components/ui/Modal';
@@ -20,7 +21,10 @@ import { formatCurrency, formatDate, formatRUT, generateId, validarRUT } from '.
 import { calcularHonorarios, calcularHonorariosDesdeLiquido } from '../utils/calculos';
 
 export default function Honorarios() {
-  const { state, dispatch, showToast } = useApp();
+  const { state, showToast, guardarHonorario, eliminarHonorario } = useApp();
+  const quitar = useQuitarRegistro();
+  const [guardando, setGuardando] = useState(false);
+  const idNuevo = useRef<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [showCalculadora, setShowCalculadora] = useState(false);
@@ -70,6 +74,7 @@ export default function Honorarios() {
   }, [honorariosFiltrados, state.honorarios]);
 
   const abrirModalNuevo = () => {
+    idNuevo.current = null;
     setEditingHonorario(null);
     setFormData({
       rut: '',
@@ -116,7 +121,8 @@ export default function Honorarios() {
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (guardando) return;
     if (!formData.nombre || !formData.rut || !formData.montoBruto) {
       showToast('error', 'Error', 'Complete todos los campos requeridos');
       return;
@@ -130,7 +136,7 @@ export default function Honorarios() {
     const { retencion, liquido } = calcularHonorarios(formData.montoBruto!);
 
     const nuevoHonorario: Honorario = {
-      id: editingHonorario?.id || generateId(),
+      id: editingHonorario?.id || (idNuevo.current ??= generateId()),
       rut: formData.rut!,
       nombre: formData.nombre!,
       direccion: formData.direccion || '',
@@ -142,29 +148,33 @@ export default function Honorarios() {
       estado: formData.estado || 'pendiente',
     };
 
-    if (editingHonorario) {
-      dispatch({ type: 'UPDATE_HONORARIO', payload: nuevoHonorario });
-      showToast('success', 'Éxito', 'Honorario actualizado');
-    } else {
-      dispatch({ type: 'ADD_HONORARIO', payload: nuevoHonorario });
-      showToast('success', 'Éxito', 'Honorario registrado');
+    // Se conserva lo que el formulario no edita (folio y comprobante).
+    setGuardando(true);
+    try {
+      await guardarHonorario({ ...editingHonorario, ...nuevoHonorario }, !editingHonorario);
+      showToast('success', 'Éxito', editingHonorario ? 'Honorario actualizado' : 'Honorario registrado');
+      setShowModal(false);
+    } catch (e) {
+      showToast('error', 'No se guardó el honorario', e instanceof Error ? e.message : 'Error inesperado');
+    } finally {
+      setGuardando(false);
     }
-
-    setShowModal(false);
   };
 
-  const marcarPagado = (honorario: Honorario) => {
-    dispatch({
-      type: 'UPDATE_HONORARIO',
-      payload: { ...honorario, estado: 'pagado', fechaPago: new Date().toISOString().split('T')[0] },
-    });
-    showToast('success', 'Éxito', 'Marcado como pagado');
+  const marcarPagado = async (honorario: Honorario) => {
+    try {
+      await guardarHonorario({ ...honorario, estado: 'pagado', fechaPago: new Date().toISOString().split('T')[0] }, false);
+      showToast('success', 'Éxito', 'Marcado como pagado');
+    } catch (e) {
+      showToast('error', 'No se pudo marcar como pagado', e instanceof Error ? e.message : 'Error inesperado');
+    }
   };
 
-  const handleEliminar = (honorario: Honorario) => {
-    dispatch({ type: 'DELETE_HONORARIO', payload: honorario.id });
-    showToast('success', 'Éxito', 'Honorario eliminado');
-  };
+  const handleEliminar = (honorario: Honorario) => quitar({
+    asientoId: honorario.asientoId,
+    nombre: `La boleta de honorarios de ${honorario.nombre} (${honorario.periodo})`,
+    eliminar: () => eliminarHonorario(honorario.id),
+  });
 
   return (
     <div className="space-y-6">
@@ -342,7 +352,7 @@ export default function Honorarios() {
             <Button variant="secondary" onClick={() => setShowModal(false)}>
               Cancelar
             </Button>
-            <Button onClick={handleSubmit}>{editingHonorario ? 'Actualizar' : 'Guardar'}</Button>
+            <Button onClick={handleSubmit} disabled={guardando}>{guardando ? 'Guardando…' : editingHonorario ? 'Actualizar' : 'Guardar'}</Button>
           </>
         }
       >

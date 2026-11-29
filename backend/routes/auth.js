@@ -6,13 +6,12 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const { getJwtSecret } = require('../shared');
-const crypto = require('crypto');
+const { crearEnlaceClave, parrafoParaElegirClave, hashToken } = require('../services/enlaceClave');
 const { sendEmail } = require('../email');
 
 const MAX_INTENTOS = 5;
 const BLOQUEO_MINUTOS = 15;
 const RESTABLECER_MINUTOS = 30;
-const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
 const router = Router();
 
@@ -113,12 +112,12 @@ router.post('/register', authenticateToken, async (req, res) => {
         const empresaTexto = usuario.rol === 'admin' || !usuario.empresaId
             ? (usuario.rol === 'admin' ? 'todas las empresas' : 'sin empresa asignada')
             : (await prisma.empresa.findUnique({ where: { id: usuario.empresaId } }))?.razonSocial || 'sin empresa asignada';
+        const comoEntrar = await parrafoParaElegirClave(usuario.id);
         const correo = await sendEmail({
             to: usuario.email,
             subject: '[Sistema Contable] Se creó tu cuenta',
             text: `Hola ${usuario.nombre},\n\nSe creó tu acceso al sistema contable.\n\n` +
-                `Email: ${usuario.email}\nContraseña: ${data.password}\nRol: ${rolTexto}\nEmpresa: ${empresaTexto}\n\n` +
-                `Te recomendamos cambiar tu contraseña por una propia apenas ingreses.`,
+                `Email: ${usuario.email}\nRol: ${rolTexto}\nEmpresa: ${empresaTexto}\n\n${comoEntrar}`,
         }).catch(err => { logger.error({ err }, 'Error enviando correo de bienvenida'); return { sent: false, reason: err.message }; });
         if (!correo.sent) logger.warn({ email: usuario.email, reason: correo.reason }, 'No se pudo enviar correo de bienvenida');
 
@@ -282,11 +281,6 @@ const olvideLimiter = rateLimit({
     message: { error: 'Demasiadas solicitudes. Intente nuevamente en una hora.' },
 });
 
-const urlFrontend = () => {
-    const desdeCors = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).find(o => o && !o.includes('localhost') && !o.includes('127.0.0.1'));
-    return (process.env.FRONTEND_URL || desdeCors || 'http://localhost:5173').replace(/\/$/, '');
-};
-
 // Recuperacion de contrasena. Responde SIEMPRE lo mismo, exista o no el
 // correo, para no revelar que cuentas existen.
 router.post('/olvide-clave', olvideLimiter, async (req, res) => {
@@ -295,13 +289,7 @@ router.post('/olvide-clave', olvideLimiter, async (req, res) => {
         const { email } = olvideSchema.parse(req.body);
         const usuario = await prisma.usuario.findUnique({ where: { email } });
         if (usuario && usuario.activo) {
-            const token = crypto.randomBytes(32).toString('hex');
-            // Solo el ultimo enlace vale: se invalidan los anteriores sin usar.
-            await prisma.restablecerClave.deleteMany({ where: { usuarioId: usuario.id, usadoEn: null } });
-            await prisma.restablecerClave.create({
-                data: { usuarioId: usuario.id, tokenHash: hashToken(token), expiraEn: new Date(Date.now() + RESTABLECER_MINUTOS * 60 * 1000) },
-            });
-            const enlace = `${urlFrontend()}/?restablecer=${token}`;
+            const enlace = await crearEnlaceClave(usuario.id, RESTABLECER_MINUTOS);
             await sendEmail({
                 to: usuario.email,
                 subject: 'Recuperar contraseña - Sistema Contable',

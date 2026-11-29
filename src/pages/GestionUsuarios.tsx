@@ -659,13 +659,13 @@ export default function GestionUsuarios() {
             </div>
           ) : (
             <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 text-sm text-emerald-700">
-              Contraseña actualizada. Se le envió un correo a {passwordUsuario?.email} con la contraseña nueva y se cerró su sesión activa.
+              Contraseña actualizada y sesión cerrada. Se le envió a {passwordUsuario?.email} un enlace para elegir la suya. La que escribiste también sirve: dásela por otro medio si la necesita antes.
             </div>
           )
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-gray-500">
-              Se le enviará esta contraseña a <strong>{passwordUsuario?.email}</strong> por correo y se cerrará su sesión activa.
+              Por seguridad la contraseña no se envía por correo: <strong>{passwordUsuario?.email}</strong> recibirá un enlace para elegir la suya, y se cerrará su sesión activa. Si necesita entrar antes, dásela por otro medio.
             </p>
             <div className="flex gap-2 items-end">
               <div className="flex-1">

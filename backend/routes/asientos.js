@@ -193,7 +193,7 @@ router.post('/', authenticateToken, writeLimiter, validate(asientoSchema), async
         }
         const empresaId = asientoData.empresaId ?? null;
         if (!exigirAccesoEmpresa(req, res, empresaId)) return;
-        const existente = id ? await prisma.asientoContable.findUnique({ where: { id }, select: { id: true, estado: true, empresaId: true } }) : null;
+        const existente = id ? await prisma.asientoContable.findUnique({ where: { id }, select: { id: true, estado: true, empresaId: true, fecha: true } }) : null;
         if (existente && existente.estado !== 'pendiente') {
             return res.status(409).json({ error: 'Solo se pueden editar asientos pendientes. Use un asiento reverso para corregir un comprobante contabilizado.' });
         }
@@ -203,6 +203,8 @@ router.post('/', authenticateToken, writeLimiter, validate(asientoSchema), async
 
         const asiento = await prisma.$transaction(async (tx) => {
             await exigirPeriodoAbierto(tx, empresaId, asientoData.fecha);
+            // Tampoco se puede sacar un borrador de un mes cerrado cambiandole la fecha.
+            if (existente?.fecha) await exigirPeriodoAbierto(tx, empresaId, existente.fecha);
             await exigirCuentasDeEmpresa(tx, empresaId, detalles.map(d => d.cuentaId));
             const asientoId = existente ? existente.id : (id || require('crypto').randomUUID());
             await tx.detalleAsiento.deleteMany({ where: { asientoId } });
@@ -284,6 +286,8 @@ router.put('/:id', authenticateToken, writeLimiter, async (req, res) => {
         let documentosAnulados = 0;
         let honorariosAnulados = 0;
         const asiento = await prisma.$transaction(async (tx) => {
+            // Contabilizar o anular cambia los libros del mes del comprobante.
+            await exigirPeriodoAbierto(tx, actual.empresaId, actual.fecha);
             const actualizado = await tx.asientoContable.update({
                 where: { id: req.params.id },
                 data: { estado },
@@ -301,6 +305,7 @@ router.put('/:id', authenticateToken, writeLimiter, async (req, res) => {
             req.ip, req.headers['user-agent']);
         res.json({ ...asiento, documentosAnulados, honorariosAnulados });
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error actualizando asiento');
         res.status(500).json({ error: 'Error al actualizar asiento' });
     }
@@ -308,16 +313,18 @@ router.put('/:id', authenticateToken, writeLimiter, async (req, res) => {
 
 router.delete('/:id', authenticateToken, writeLimiter, async (req, res) => {
     try {
-        const actual = await prisma.asientoContable.findUnique({ where: { id: req.params.id }, select: { estado: true, empresaId: true } });
+        const actual = await prisma.asientoContable.findUnique({ where: { id: req.params.id }, select: { estado: true, empresaId: true, fecha: true } });
         if (!actual) return res.status(404).json({ error: 'Asiento no encontrado' });
         if (!exigirAccesoEmpresa(req, res, actual.empresaId)) return;
         if (actual.estado !== 'pendiente') {
             return res.status(409).json({ error: 'Solo se pueden eliminar asientos pendientes' });
         }
+        await exigirPeriodoAbierto(prisma, actual.empresaId, actual.fecha);
         await prisma.asientoContable.delete({ where: { id: req.params.id } });
         await auditLog(req.usuario.id, 'ELIMINAR', 'AsientoContable', req.params.id, {}, req.ip, req.headers['user-agent']);
         res.json({ message: 'Asiento eliminado' });
     } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
         logger.error({ err }, 'Error eliminando asiento');
         res.status(500).json({ error: 'Error al eliminar asiento' });
     }

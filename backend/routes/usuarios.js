@@ -4,6 +4,8 @@ const bcrypt = require('bcryptjs');
 const { prisma, logger, auditLog } = require('../shared');
 const { authenticateToken } = require('../middlewares/authenticate');
 const { sendEmail } = require('../email');
+const { olvidarUsuario } = require('../services/estadoSesion');
+const { parrafoParaElegirClave } = require('../services/enlaceClave');
 
 const router = Router();
 
@@ -119,6 +121,9 @@ router.patch('/:id/activo', authenticateToken, async (req, res) => {
             data: { activo: Boolean(activo) },
             select: { id: true, nombre: true, email: true, activo: true },
         });
+        olvidarUsuario(usuario.id);
+        if (!usuario.activo) await prisma.sesion.deleteMany({ where: { usuarioId: usuario.id } });
+        await auditLog(req.usuario.id, 'ACTUALIZAR', 'Usuario', usuario.id, { activo: usuario.activo }, req.ip, req.headers['user-agent']);
         res.json(usuario);
     } catch (err) {
         logger.error({ err }, 'Error actualizando usuario');
@@ -180,6 +185,7 @@ router.patch('/:id', authenticateToken, async (req, res) => {
             },
             select: { id: true, nombre: true, email: true, rol: true, empresaId: true, accesoRemuneraciones: true, accesoIndicadores: true, activo: true },
         });
+        olvidarUsuario(usuario.id);
         await auditLog(req.usuario.id, 'ACTUALIZAR', 'Usuario', usuario.id, { rol: usuario.rol, empresaId: usuario.empresaId, accesoRemuneraciones: usuario.accesoRemuneraciones, accesoIndicadores: usuario.accesoIndicadores }, req.ip, req.headers['user-agent']);
 
         const empresa = usuario.empresaId ? await prisma.empresa.findUnique({ where: { id: usuario.empresaId } }) : null;
@@ -220,10 +226,10 @@ router.patch('/:id/password', authenticateToken, async (req, res) => {
         await prisma.sesion.deleteMany({ where: { usuarioId: objetivo.id } });
         await auditLog(req.usuario.id, 'ACTUALIZAR', 'Usuario', objetivo.id, { accion: 'cambio_password_por_admin' }, req.ip, req.headers['user-agent']);
 
+        const comoEntrar = await parrafoParaElegirClave(objetivo.id);
         const correo = await notificarUsuario(objetivo, 'Tu contraseña fue actualizada',
             `Hola ${objetivo.nombre},\n\nUn administrador cambió tu contraseña de acceso al sistema contable.\n\n` +
-            `Nueva contraseña: ${password}\n\n` +
-            `Te recomendamos cambiarla por una propia apenas ingreses. Si no esperabas este cambio, contacta a tu administrador.`
+            `${comoEntrar}\n\nSi no esperabas este cambio, contacta a tu administrador.`
         ).catch(err => { logger.error({ err }, 'Error notificando cambio de contraseña'); return { sent: false, reason: err.message }; });
 
         res.json({ id: objetivo.id, email: objetivo.email, emailEnviado: correo.sent, emailError: correo.sent ? undefined : correo.reason });
@@ -297,6 +303,8 @@ router.delete('/:id', authenticateToken, async (req, res) => {
         if (!objetivo) return res.status(404).json({ error: 'Usuario no encontrado' });
         const errorSupervisor = errorSiSupervisorNoPuede(req, objetivo);
         if (errorSupervisor) return res.status(403).json({ error: errorSupervisor });
+        // Se borre o se desactive, deja de entrar de inmediato.
+        res.on('finish', () => olvidarUsuario(objetivo.id));
 
         const [asientos, documentos, logs] = await Promise.all([
             prisma.asientoContable.count({ where: { usuarioId: req.params.id } }),

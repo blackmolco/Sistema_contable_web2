@@ -3,6 +3,7 @@ import { Package, Plus, Calculator, X, Save } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { formatCurrency, formatDate, generateId } from '../utils/calculos';
 import { useApp } from '../context/AppContext';
+import { useGuardarAsiento } from '../hooks/useGuardarAsiento';
 import { useAppStore } from '../stores/appStore';
 import { apiFetch, apiFetchRaw } from '../services/httpClient';
 import { getErrorMessage } from '../services/errorHandler';
@@ -72,7 +73,8 @@ function mapActivoDelBackend(a: Record<string, any>): Activo {
 }
 
 export default function ActivoFijo() {
-  const { state, dispatch, showToast } = useApp();
+  const { state, showToast } = useApp();
+  const { guardar } = useGuardarAsiento();
   const empresaId = useAppStore(s => s.empresaActiva?.id ?? null);
   const [activos, setActivos] = useState<Activo[]>([]);
   const [loading, setLoading] = useState(false);
@@ -247,8 +249,7 @@ export default function ActivoFijo() {
       tipo: 'traspaso'
     };
 
-    dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', 'IPC Contabilizado', `Se generó el asiento de Corrección Monetaria por IPC (${ipcPorcentaje}%) en el Libro Diario.`);
+    guardar(nuevoAsiento, ({ numero }) => ['IPC Contabilizado', `Se generó el asiento #${numero} de Corrección Monetaria por IPC (${ipcPorcentaje}%) en el Libro Diario.`]);
   };
 
   const contabilizarDepreciacion = () => {
@@ -325,8 +326,7 @@ export default function ActivoFijo() {
       tipo: 'traspaso'
     };
 
-    dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', 'Depreciación Contabilizada', `Se generó el asiento de depreciación anual en el Libro Diario por un total de ${formatCurrency(totalGastoDep)}.`);
+    guardar(nuevoAsiento, ({ numero }) => ['Depreciación Contabilizada', `Se generó el asiento #${numero} de depreciación anual en el Libro Diario por un total de ${formatCurrency(totalGastoDep)}.`]);
   };
 
   const cambiarTipo = (t: TipoActivo) => {
