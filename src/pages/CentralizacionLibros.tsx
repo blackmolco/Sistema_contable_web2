@@ -3,11 +3,13 @@ import {
   RefreshCw, CheckCircle2, AlertTriangle, Search,
   BookOpen, ShoppingCart, Zap, Save,
 } from 'lucide-react';
+import { useConfirm } from '../components/ui/ConfirmDialog';
+import { contabilizarDocumento } from '../services/apiSync';
+import { documentosDelPeriodo } from '../utils/centralizacion';
+import { DocumentoTributario } from '../types';
 import { Card } from '../components/ui/Cards';
 import { useApp } from '../context/AppContext';
-import { useCuentasSistema } from '../hooks/useCuentasSistema';
-import { formatCurrency, generateId } from '../utils/calculos';
-import { anioMesDe } from '../utils/periodo';
+import { formatCurrency } from '../utils/calculos';
 
 // ─── Tipos locales ─────────────────────────────────────────────────────────────
 interface AsignacionCuenta {
@@ -27,7 +29,6 @@ const MESES_NOMBRE = [
 ];
 
 export default function CentralizacionLibros() {
-  const { codigos: cod } = useCuentasSistema();
   const { state, dispatch, showToast } = useApp();
   const [tipo, setTipo]   = useState<'ventas' | 'compras' | 'boletas'>('ventas');
   const [mes, setMes]     = useState(new Date().getMonth() + 1);
@@ -36,23 +37,15 @@ export default function CentralizacionLibros() {
   const [asignaciones, setAsignaciones] = useState<AsignacionCuenta[]>([]);
   const [busquedaCuenta, setBusquedaCuenta] = useState('');
   const [rutEditando, setRutEditando] = useState<string | null>(null);
+  const [procesando, setProcesando] = useState(false);
+  const confirm = useConfirm();
 
-  // ─── Documentos del período ─────────────────────────────────────────────────
-  const docsPeriodo = useMemo(() => {
-    return state.documentos.filter(d => {
-      const p = anioMesDe(d.fecha); // por texto: new Date() corre lo fechado el dia 1 al mes anterior
-      const coincidePeriodo = p?.anio === anio && p?.mes === mes;
-      if (!coincidePeriodo) return false;
-
-      // Ventas: facturas, facturas exentas y notas de crédito emitidas (estado emitido)
-      if (tipo === 'ventas')  return (d.tipo === 'factura' || d.tipo === 'factura_exenta' || d.tipo === 'nota_credito') && d.estado !== 'pendiente';
-      // Boletas: boletas de cualquier tipo
-      if (tipo === 'boletas') return d.tipo === 'boleta' || d.tipo === 'boleta_electronica' || d.tipo === 'boleta_exenta';
-      // Compras: facturas de compra importadas del SII (estado pendiente) O facturas recibidas
-      if (tipo === 'compras') return d.tipo === 'factura_compra' || d.estado === 'pendiente';
-      return false;
-    });
-  }, [state.documentos, mes, anio, tipo]);
+  // ─── Documentos del período sin comprobante ─────────────────────────────────
+  const { porContabilizar: docsPeriodo, yaContabilizados } = useMemo(
+    () => documentosDelPeriodo(state.documentos, tipo, anio, mes),
+    [state.documentos, mes, anio, tipo],
+  );
+  const rutDe = (d: DocumentoTributario) => d.rutCliente ?? d.receptor?.rut ?? 'SIN-RUT';
 
   // Las notas de crédito restan del período (anulan/rebajan un documento
   // anterior) — sin este signo se sumaban como si fueran otra venta/compra más.
@@ -64,20 +57,20 @@ export default function CentralizacionLibros() {
   // ─── Paso 1 → Paso 2: agrupar por RUT y precargar cuentas guardadas ─────────
   const prepararAsignaciones = () => {
     if (docsPeriodo.length === 0) {
-      showToast('error', 'Sin documentos', `No hay documentos de ${tipo} en el período seleccionado.`);
+      showToast('error', 'Sin documentos', `No hay documentos de ${tipo} por contabilizar en el período seleccionado.`);
       return;
     }
 
     // Para ventas/boletas no necesitamos asignación de cuenta por RUT (siempre van a la misma cuenta)
     if (tipo === 'ventas' || tipo === 'boletas') {
-      generarAsientoDirecto();
+      contabilizarDocumentos(() => ({}));
       return;
     }
 
     // Para compras: agrupar por RUT y precargar la cuenta guardada si existe
     const mapaRut = new Map<string, AsignacionCuenta>();
     docsPeriodo.forEach(d => {
-      const rut  = d.rutCliente ?? d.receptor?.rut ?? 'SIN-RUT';
+      const rut  = rutDe(d);
       const razon = d.razonSocialCliente ?? d.receptor?.razonSocial ?? rut;
       const neto  = (d.neto ?? d.subtotal ?? 0) * signo(d);
       const iva   = (d.iva ?? 0) * signo(d);
@@ -109,7 +102,7 @@ export default function CentralizacionLibros() {
   const cuentasFiltradas = useMemo(() =>
     todasLasCuentas
       .filter(c =>
-        (c.tipo === 'gasto' || c.tipo === 'activo' || !c.tipo) &&
+        c.permiteMovimiento && (c.tipo === 'gasto' || c.tipo === 'activo') &&
         (c.codigo?.includes(busquedaCuenta) ||
          c.nombre?.toLowerCase().includes(busquedaCuenta.toLowerCase()))
       )
@@ -126,126 +119,47 @@ export default function CentralizacionLibros() {
     setBusquedaCuenta('');
   };
 
-  // ─── Reemplazar asientos anteriores del mismo tipo y período ───────────────
-  // Un borrador se reemplaza. Uno contabilizado se conserva: hay que anularlo
-  // antes, porque el servidor no permite borrarlo y quedaría duplicado.
-  const reemplazarAnteriores = (prefijo: string, periodo: string): boolean => {
-    const anteriores = state.asientos.filter(a => a.glosa.includes(prefijo) && a.glosa.includes(periodo));
-    const contabilizado = anteriores.find(a => a.estado === 'contabilizado');
-    if (contabilizado) {
-      showToast('warning', 'Ya está contabilizado', `El comprobante #${contabilizado.numero} ya registra este período. Anúlalo en Asientos Contables para volver a generarlo.`);
-      return false;
+  // ─── Un comprobante por documento, hecho y enlazado por el servidor ────────
+  // Usa las cuentas configuradas de la empresa y deja el documento marcado,
+  // para que no se pueda registrar dos veces.
+  const contabilizarDocumentos = async (opciones: (d: DocumentoTributario) => { cuentaGastoId?: string }) => {
+    if (procesando) return;
+    const ok = await confirm({
+      title: 'Contabilizar documentos',
+      message: `Se contabilizarán ${docsPeriodo.length} documento(s) de ${MESES_NOMBRE[mes - 1]} ${anio}, con un comprobante por cada uno. Después solo se corrigen con un reverso.`,
+      confirmText: 'Contabilizar',
+      variant: 'warning',
+    });
+    if (!ok) return;
+    setProcesando(true);
+    let hechos = 0;
+    const fallidos: number[] = [];
+    let motivo = '';
+    for (const d of docsPeriodo) {
+      try {
+        await contabilizarDocumento(d.id, opciones(d));
+        hechos += 1;
+      } catch (e) {
+        fallidos.push(d.numero);
+        motivo = e instanceof Error ? e.message : 'Error inesperado';
+      }
     }
-    anteriores.filter(a => a.estado === 'pendiente').forEach(a => dispatch({ type: 'DELETE_ASIENTO', payload: a.id }));
-    return true;
-  };
-
-  // ─── Generar asiento de ventas/boletas directamente ─────────────────────────
-  const generarAsientoDirecto = () => {
-    const esBoleta = tipo === 'boletas';
-    const nombreTipo = esBoleta ? 'Boletas Emitidas' : 'Ventas (Facturas)';
-    const periodo = `${MESES_NOMBRE[mes - 1]} ${anio}`;
-    if (!reemplazarAnteriores(`Centralización ${nombreTipo}`, periodo)) return;
-
-    // Boletas: Banco a Venta + IVA (ya pagadas)
-    // Facturas: CxC a Venta + IVA (por cobrar)
-    const detalles = [
-      {
-        cuentaId: esBoleta ? 'banco' : 'cxc',
-        cuentaCodigo: esBoleta ? cod.cajaBoletas : cod.clientes,
-        cuentaNombre: esBoleta ? 'Banco Cuenta Corriente' : 'Clientes (Deudores por Ventas)',
-        debe: totalFinal, haber: 0,
-      },
-      {
-        cuentaId: 'venta',
-        cuentaCodigo: cod.ventas,
-        cuentaNombre: 'Ventas',
-        debe: 0, haber: totalNeto,
-      },
-    ];
-
-    if (totalIva > 0) {
-      detalles.push({
-        cuentaId: 'iva-debito',
-        cuentaCodigo: cod.ivaDebito,
-        cuentaNombre: 'IVA Débito Fiscal',
-        debe: 0, haber: totalIva,
-      });
-    }
-
-    const asiento = {
-      id: generateId(),
-      fecha: `${anio}-${String(mes).padStart(2, '0')}-28`,
-      numero: state.numeroAsiento,
-      glosa: `Centralización ${nombreTipo} — ${periodo}`,
-      detalles,
-      totalDebe: totalFinal,
-      totalHaber: totalNeto + totalIva,
-      estado: 'contabilizado' as const,
-    };
-
-    dispatch({ type: 'ADD_ASIENTO', payload: asiento });
-    showToast('success', '¡Centralización OK!',
-      `Asiento de ${nombreTipo} por ${formatCurrency(totalFinal)} generado en el Libro Diario.`);
+    if (hechos > 0) showToast('success', 'Documentos contabilizados', `${hechos} de ${docsPeriodo.length} ya figuran en el Libro Diario.`);
+    if (fallidos.length > 0) showToast('error', `Sin contabilizar: folio ${fallidos.join(', ')}`, motivo);
+    setProcesando(false);
     setPaso(1);
+    window.dispatchEvent(new Event('scc:login'));
   };
 
-  // ─── Generar asiento de compras con cuentas por RUT ─────────────────────────
-  const generarAsientoCompras = () => {
-    const sinCuenta = asignaciones.filter(a => !a.cuentaCodigo);
+  const contabilizarCompras = () => {
+    const idPorRut = new Map(asignaciones.map(a => [a.rut, todasLasCuentas.find(c => c.codigo === a.cuentaCodigo && c.permiteMovimiento)?.id]));
+    const sinCuenta = asignaciones.filter(a => !idPorRut.get(a.rut));
     if (sinCuenta.length > 0) {
       showToast('error', 'Cuentas incompletas',
         `Faltan ${sinCuenta.length} proveedor(es) sin cuenta contable asignada.`);
       return;
     }
-
-    const periodo = `${MESES_NOMBRE[mes - 1]} ${anio}`;
-    if (!reemplazarAnteriores('Centralización Libro de Compras', periodo)) return;
-    const detalles: any[] = [];
-
-    // Un cargo por proveedor a su cuenta de gasto
-    asignaciones.forEach(a => {
-      detalles.push({
-        cuentaId: `gasto-${a.rut}`,
-        cuentaCodigo: a.cuentaCodigo,
-        cuentaNombre: a.cuentaNombre,
-        debe: a.totalNeto, haber: 0,
-      });
-    });
-
-    // IVA Crédito Fiscal (si lo hay)
-    if (totalIva > 0) {
-      detalles.push({
-        cuentaId: 'iva-credito',
-        cuentaCodigo: cod.ivaCredito,
-        cuentaNombre: 'IVA Crédito Fiscal',
-        debe: totalIva, haber: 0,
-      });
-    }
-
-    // Proveedores (CxP)
-    detalles.push({
-      cuentaId: 'cxp',
-      cuentaCodigo: cod.proveedores,
-      cuentaNombre: 'Proveedores (Acreedores por Compras)',
-      debe: 0, haber: totalFinal,
-    });
-
-    const asiento = {
-      id: generateId(),
-      fecha: `${anio}-${String(mes).padStart(2, '0')}-28`,
-      numero: state.numeroAsiento,
-      glosa: `Centralización Libro de Compras — ${periodo}`,
-      detalles,
-      totalDebe: totalNeto + totalIva,
-      totalHaber: totalFinal,
-      estado: 'contabilizado' as const,
-    };
-
-    dispatch({ type: 'ADD_ASIENTO', payload: asiento });
-    showToast('success', '¡Centralización OK!',
-      `Asiento de Compras por ${formatCurrency(totalFinal)} generado. Las cuentas por proveedor fueron guardadas.`);
-    setPaso(1);
+    contabilizarDocumentos(d => ({ cuentaGastoId: idPorRut.get(rutDe(d)) }));
   };
 
   // ─── Render ─────────────────────────────────────────────────────────────────
@@ -256,7 +170,7 @@ export default function CentralizacionLibros() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Centralización de Libros</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Contabiliza automáticamente el Libro de Ventas, Boletas o Compras de un período al Libro Diario.
+            Contabiliza los documentos de ventas, boletas o compras de un período que aún no tienen comprobante.
           </p>
         </div>
       </div>
@@ -289,7 +203,7 @@ export default function CentralizacionLibros() {
               <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-2">
                 <CheckCircle2 className="text-emerald-600 flex-shrink-0 mt-0.5" size={16} />
                 <p className="text-xs text-emerald-800">
-                  Las boletas se contabilizan como <strong>Banco (Debe) → Ventas + IVA (Haber)</strong> porque se asume que están pagadas al momento de la emisión.
+                  Cada boleta genera su comprobante con cargo a <strong>Clientes</strong>; el cobro se registra después.
                 </p>
               </div>
             )}
@@ -308,11 +222,14 @@ export default function CentralizacionLibros() {
                   className="w-full px-3 py-2 border rounded-lg text-sm" />
               </div>
               <div className="col-span-2">
-                <p className="text-xs text-gray-500 mb-1">Documentos encontrados</p>
+                <p className="text-xs text-gray-500 mb-1">Documentos por contabilizar</p>
                 <p className="text-2xl font-black text-primary">
                   {docsPeriodo.length}
                   <span className="text-sm font-normal text-gray-500 ml-2">{MESES_NOMBRE[mes - 1]} {anio}</span>
                 </p>
+                {yaContabilizados > 0 && (
+                  <p className="text-xs text-gray-500">{yaContabilizados} ya contabilizado(s): no se vuelven a registrar.</p>
+                )}
               </div>
             </div>
           </Card>
@@ -337,11 +254,11 @@ export default function CentralizacionLibros() {
 
           <button
             onClick={prepararAsignaciones}
-            disabled={docsPeriodo.length === 0}
+            disabled={docsPeriodo.length === 0 || procesando}
             className="w-full py-4 bg-primary text-white rounded-xl font-bold text-lg hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-3"
           >
             <RefreshCw size={22} />
-            {tipo === 'compras' ? 'Siguiente: Asignar Cuentas por Proveedor →' : `Centralizar ${MESES_NOMBRE[mes - 1]} ${anio}`}
+            {procesando ? 'Contabilizando...' : tipo === 'compras' ? 'Siguiente: Asignar Cuentas por Proveedor →' : `Contabilizar ${MESES_NOMBRE[mes - 1]} ${anio}`}
           </button>
         </>
       )}
@@ -406,7 +323,7 @@ export default function CentralizacionLibros() {
                     <div className="border border-gray-200 rounded-lg max-h-48 overflow-y-auto bg-white shadow-sm">
                       {(busquedaCuenta
                         ? cuentasFiltradas
-                        : todasLasCuentas.filter(c => c.tipo === 'gasto' || c.tipo === 'activo' || !c.tipo).slice(0, 50)
+                        : todasLasCuentas.filter(c => c.permiteMovimiento && (c.tipo === 'gasto' || c.tipo === 'activo')).slice(0, 50)
                       ).map(c => (
                         <button
                           key={c.id}
@@ -444,10 +361,11 @@ export default function CentralizacionLibros() {
           </div>
 
           <button
-            onClick={generarAsientoCompras}
-            className="w-full py-4 bg-primary text-white rounded-xl font-bold text-lg hover:bg-primary/90 transition-colors flex items-center justify-center gap-3"
+            onClick={contabilizarCompras}
+            disabled={procesando}
+            className="w-full py-4 bg-primary text-white rounded-xl font-bold text-lg hover:bg-primary/90 transition-colors disabled:opacity-40 flex items-center justify-center gap-3"
           >
-            <Save size={22} /> Generar Asiento Contable de Compras
+            <Save size={22} /> {procesando ? 'Contabilizando...' : 'Contabilizar compras'}
           </button>
         </div>
       )}

@@ -229,6 +229,12 @@ export default function F29() {
       return;
     }
 
+    const sinCuenta = detallesCierre.filter(d => !state.cuentas.some(c => c.id === d.cuentaId));
+    if (sinCuenta.length > 0) {
+      showToast('error', 'Faltan cuentas de IVA', `Configura en el Plan de Cuentas: ${sinCuenta.map(d => d.cuentaNombre).join(', ')}.`);
+      return;
+    }
+
     const nuevoAsiento = {
       id: generateId(),
       fecha: new Date(anioAuto, mesAuto, 0).toISOString().split('T')[0], // Último día del período

@@ -101,19 +101,6 @@ export default function CentroControl() {
     setProcesandoDocumento(d.id);
     try {
       const resultado = await contabilizarDocumento(d.id, esCompraDocumento(d) ? { cuentaGastoId: cuentaId } : { cuentaIngresoId: cuentaId });
-      const asiento = resultado.asiento as any;
-      const asientoLocal = {
-        id: asiento.id,
-        numero: asiento.numero,
-        fecha: String(asiento.fecha).slice(0, 10),
-        glosa: asiento.glosa,
-        detalles: (asiento.detalles || []).map((linea: any) => ({ ...linea, debe: Number(linea.debe || 0), haber: Number(linea.haber || 0) })),
-        totalDebe: (asiento.detalles || []).reduce((s: number, linea: any) => s + Number(linea.debe || 0), 0),
-        totalHaber: (asiento.detalles || []).reduce((s: number, linea: any) => s + Number(linea.haber || 0), 0),
-        estado: 'contabilizado' as const,
-        tipo: asiento.tipo,
-      };
-      dispatch({ type: state.asientos.some(a => a.id === asientoLocal.id) ? 'UPDATE_ASIENTO' : 'ADD_ASIENTO', payload: asientoLocal });
       dispatch({ type: 'UPDATE_DOCUMENTO', payload: { ...d, asientoId: resultado.documento.asientoId, estado: resultado.documento.estado } });
       window.dispatchEvent(new Event('scc:login'));
       showToast('success', 'Documento contabilizado', `Se generó el asiento N° ${resultado.asiento.numero}.`);

@@ -7,6 +7,10 @@ import { useAppStore } from '../stores/appStore';
 import { apiFetch, apiFetchRaw } from '../services/httpClient';
 import { getErrorMessage } from '../services/errorHandler';
 import { anioMesDe } from '../utils/periodo';
+import {
+  buscarCuentaPorNombre, Criterio, CuentaDeLinea, CUENTA_CORRECCION_ABONO, CUENTA_CORRECCION_CARGO, CUENTA_GASTO_DEPRECIACION,
+  CUENTAS_ACTIVO, CUENTAS_DEPRECIACION_ACUMULADA,
+} from '../utils/cuentasPorNombre';
 
 type TipoActivo = 'computacional' | 'vehiculo' | 'mueble' | 'maquinaria' | 'inmueble';
 type MetodoTributario = 'normal' | 'acelerada' | 'instantanea';
@@ -137,33 +141,20 @@ export default function ActivoFijo() {
     return Math.min(acumulada, activo.valorAdquisicion - 1);
   };
 
-  const buscarCuenta = (codigo: string, defaultNombre: string, defaultId: string) => {
-    const c = state.cuentas?.find(x => x.codigo === codigo);
-    return {
-      cuentaId: c?.id || defaultId,
-      cuentaCodigo: c?.codigo || codigo,
-      cuentaNombre: c?.nombre || defaultNombre
+  // Junta las cuentas que falten para avisarlas todas de una vez.
+  const buscadorDeCuentas = () => {
+    const faltan = new Set<string>();
+    const buscar = (criterio: Criterio): CuentaDeLinea | null => {
+      const cuenta = buscarCuentaPorNombre(state.cuentas ?? [], criterio);
+      if (!cuenta) faltan.add(criterio.rotulo);
+      return cuenta;
     };
-  };
-
-  const getCuentaActivo = (tipo: Activo['tipo']) => {
-    switch (tipo) {
-      case 'computacional': return buscarCuenta('1-2-010', 'Equipos Computacionales', 'a-computacionales');
-      case 'vehiculo': return buscarCuenta('1-2-020', 'Vehículos', 'a-vehiculos');
-      case 'mueble': return buscarCuenta('1-2-030', 'Muebles y Útiles', 'a-muebles');
-      case 'maquinaria': return buscarCuenta('1-2-040', 'Maquinarias', 'a-maquinarias');
-      case 'inmueble': return buscarCuenta('1-2-050', 'Edificios e Inmuebles', 'a-inmuebles');
-    }
-  };
-
-  const getCuentaDepAcumulada = (tipo: Activo['tipo']) => {
-    switch (tipo) {
-      case 'computacional': return buscarCuenta('1-2-011', 'Depreciación Acumulada Equipos Computacionales', 'da-computacionales');
-      case 'vehiculo': return buscarCuenta('1-2-021', 'Depreciación Acumulada Vehículos', 'da-vehiculos');
-      case 'mueble': return buscarCuenta('1-2-031', 'Depreciación Acumulada Muebles y Útiles', 'da-muebles');
-      case 'maquinaria': return buscarCuenta('1-2-041', 'Depreciación Acumulada Maquinarias', 'da-maquinarias');
-      case 'inmueble': return buscarCuenta('1-2-051', 'Depreciación Acumulada Edificios e Inmuebles', 'da-inmuebles');
-    }
+    const hayFaltantes = () => {
+      if (faltan.size === 0) return false;
+      showToast('error', 'Faltan cuentas en el Plan de Cuentas', `Crea estas cuentas y vuelve a intentar: ${[...faltan].join(', ')}.`);
+      return true;
+    };
+    return { buscar, hayFaltantes };
   };
 
   const contabilizarRevalorizacionIPC = () => {
@@ -185,24 +176,27 @@ export default function ActivoFijo() {
 
     const revalActivoMap = new Map<string, { cuenta: any, monto: number }>();
     const revalDepMap = new Map<string, { cuenta: any, monto: number }>();
+    const { buscar, hayFaltantes } = buscadorDeCuentas();
 
     activos.forEach(activo => {
       const revalAct = Math.round(activo.valorAdquisicion * (ipcPorcentaje / 100));
       const acumulada = calcularDepreciacionAcumulada(activo);
       const revalDep = Math.round(acumulada * (ipcPorcentaje / 100));
 
-      if (revalAct > 0) {
-        const cActivo = getCuentaActivo(activo.tipo);
+      const cActivo = revalAct > 0 ? buscar(CUENTAS_ACTIVO[activo.tipo]) : null;
+      if (cActivo) {
         const prev = revalActivoMap.get(cActivo.cuentaCodigo) || { cuenta: cActivo, monto: 0 };
         revalActivoMap.set(cActivo.cuentaCodigo, { cuenta: cActivo, monto: prev.monto + revalAct });
       }
 
-      if (revalDep > 0) {
-        const cDep = getCuentaDepAcumulada(activo.tipo);
+      const cDep = revalDep > 0 ? buscar(CUENTAS_DEPRECIACION_ACUMULADA[activo.tipo]) : null;
+      if (cDep) {
         const prev = revalDepMap.get(cDep.cuentaCodigo) || { cuenta: cDep, monto: 0 };
         revalDepMap.set(cDep.cuentaCodigo, { cuenta: cDep, monto: prev.monto + revalDep });
       }
     });
+
+    if (hayFaltantes()) return;
 
     const detallesAsiento: any[] = [];
     let totalActivosReval = 0;
@@ -231,21 +225,11 @@ export default function ActivoFijo() {
       return;
     }
 
-    const cCorrecMonetaria = buscarCuenta('5-1-130', 'Corrección Monetaria', 'g-correc-monetaria');
     const diff = totalActivosReval - totalDepReval;
-
-    if (diff > 0) {
-      detallesAsiento.push({
-        ...cCorrecMonetaria,
-        debe: 0,
-        haber: diff
-      });
-    } else if (diff < 0) {
-      detallesAsiento.push({
-        ...cCorrecMonetaria,
-        debe: Math.abs(diff),
-        haber: 0
-      });
+    if (diff !== 0) {
+      const correccion = buscar(diff > 0 ? CUENTA_CORRECCION_ABONO : CUENTA_CORRECCION_CARGO);
+      if (!correccion) { hayFaltantes(); return; }
+      detallesAsiento.push({ ...correccion, debe: diff < 0 ? -diff : 0, haber: diff > 0 ? diff : 0 });
     }
 
     const tDebe = detallesAsiento.reduce((acc, d) => acc + d.debe, 0);
@@ -286,6 +270,7 @@ export default function ActivoFijo() {
 
     const depAnualMap = new Map<string, { cuenta: any, monto: number }>();
     let totalGastoDep = 0;
+    const { buscar, hayFaltantes } = buscadorDeCuentas();
 
     activos.forEach(activo => {
       const depAnual = Math.round(calcularDepreciacionAnual(activo));
@@ -293,20 +278,22 @@ export default function ActivoFijo() {
       const valorLibro = activo.valorAdquisicion - acumulada;
       const gastoAno = Math.min(depAnual, valorLibro - 1);
 
-      if (gastoAno > 0) {
-        const cDep = getCuentaDepAcumulada(activo.tipo);
+      const cDep = gastoAno > 0 ? buscar(CUENTAS_DEPRECIACION_ACUMULADA[activo.tipo]) : null;
+      if (cDep) {
         const prev = depAnualMap.get(cDep.cuentaCodigo) || { cuenta: cDep, monto: 0 };
         depAnualMap.set(cDep.cuentaCodigo, { cuenta: cDep, monto: prev.monto + gastoAno });
         totalGastoDep += gastoAno;
       }
     });
 
-    if (totalGastoDep === 0) {
+    const cGastoDep = depAnualMap.size > 0 ? buscar(CUENTA_GASTO_DEPRECIACION) : null;
+    if (hayFaltantes()) return;
+
+    if (totalGastoDep === 0 || !cGastoDep) {
       showToast('info', 'Sin depreciación', 'No hay activos fijos con saldo disponible para depreciar este año.');
       return;
     }
 
-    const cGastoDep = buscarCuenta('5-1-120', 'Gasto Depreciación Activo Fijo', 'g-depreciacion');
     const detallesAsiento: any[] = [
       {
         ...cGastoDep,

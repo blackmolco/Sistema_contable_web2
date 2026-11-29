@@ -7,6 +7,7 @@ import { anioMesDe } from '../utils/periodo';
 import { useAsientosInforme } from '../hooks/useAsientosInforme';
 import { AvisoPendientes } from '../components/AvisoPendientes';
 import { pendientesEntre } from '../utils/informes';
+import { resumenAnual } from '../utils/f22';
 
 // Tasa impuesto de primera categoría por año tributario
 const TASA_PRIMERA_CATEGORIA: Record<number, number> = {
@@ -64,42 +65,16 @@ export default function F22() {
   const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
 
   /* ─── Pre-carga desde asientos ──────────────────────────── */
-  const datosSistema = useMemo(() => {
-    const añoComercial = añoSel - 1;
-    // por texto: new Date() corre el 1 de enero al año anterior
-    const delAnio = asientos.filter(a => anioMesDe(a.fecha)?.anio === añoComercial);
-
-    let ingresos = 0;
-    let gastos = 0;
-
-    delAnio.forEach(asiento => {
-      asiento.detalles.forEach(d => {
-        const cuenta = (state.cuentas ?? []).find(c => c.id === d.cuentaId);
-        if (!cuenta) return;
-        if (cuenta.tipo === 'ingreso') {
-          // Cuentas de ingresos: el haber aumenta, el debe disminuye
-          ingresos += d.haber - d.debe;
-        } else if (cuenta.tipo === 'gasto') {
-          // Cuentas de gastos: el debe aumenta, el haber disminuye
-          gastos += d.debe - d.haber;
-        }
-      });
-    });
-
-    // Honorarios del año
-    const honorarios = (state.honorarios ?? []).filter(h => {
-      const año = Number(String(h.periodo ?? '').slice(0, 4));
-      return año === añoComercial;
-    }).reduce((s, h) => s + (h.montoBruto ?? 0), 0);
-
-    return { ingresos: Math.max(0, ingresos), gastos: Math.max(0, gastos), honorarios };
-  }, [añoSel, asientos, state.cuentas, state.honorarios]);
+  const datosSistema = useMemo(
+    () => resumenAnual(asientos, state.cuentas ?? [], state.honorarios ?? [], añoSel - 1),
+    [añoSel, asientos, state.cuentas, state.honorarios],
+  );
 
   /* ─── Valores efectivos (manual override si modoEdicion) ── */
   const vals = modoEdicion ? manual : {
     ...emptyState(añoSel),
     ingresosExplotacion: datosSistema.ingresos,
-    gastos: datosSistema.gastos,
+    gastosAdm: datosSistema.gastos,
     honorariosPagados: datosSistema.honorarios,
   };
 
@@ -424,7 +399,7 @@ export default function F22() {
                       <span className="font-mono font-semibold dark:text-gray-100">{formatCLP(datosSistema.gastos)}</span>
                     </div>
                     <div className="flex justify-between py-1.5">
-                      <span className="text-gray-600 dark:text-gray-400">Honorarios pagados</span>
+                      <span className="text-gray-600 dark:text-gray-400">Honorarios sin comprobante contable</span>
                       <span className="font-mono font-semibold dark:text-gray-100">{formatCLP(datosSistema.honorarios)}</span>
                     </div>
                     <p className="text-xs text-gray-400 mt-2">

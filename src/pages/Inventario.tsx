@@ -20,6 +20,7 @@ import type { ProductoInventario as Producto, AlertaStock } from '../stores';
 import { useApp } from '../context/AppContext';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { generateId } from '../utils/calculos';
+import { buscarCuentaPorNombre, CUENTA_COSTO_VENTAS, CUENTA_MERCADERIAS } from '../utils/cuentasPorNombre';
 
 export default function Inventario() {
   const store = useInventarioStore();
@@ -84,21 +85,28 @@ export default function Inventario() {
       showToast('error', 'Error', 'No hay costo de venta que centralizar.');
       return;
     }
+    const costo = buscarCuentaPorNombre(state.cuentas ?? [], CUENTA_COSTO_VENTAS);
+    const mercaderias = buscarCuentaPorNombre(state.cuentas ?? [], CUENTA_MERCADERIAS);
+    if (!costo || !mercaderias) {
+      const faltan = [!costo && CUENTA_COSTO_VENTAS.rotulo, !mercaderias && CUENTA_MERCADERIAS.rotulo].filter(Boolean).join(', ');
+      showToast('error', 'Faltan cuentas en el Plan de Cuentas', `Crea estas cuentas y vuelve a intentar: ${faltan}.`);
+      return;
+    }
     const nuevoAsiento = {
       id: generateId(),
       fecha: new Date().toISOString(),
       numero: state.numeroAsiento,
       glosa: 'Centralizacion Costo de Venta (Metodo PMP)',
       detalles: [
-        { cuentaId: 'g-costoventa', cuentaCodigo: '5-1-200', cuentaNombre: 'Costo de Venta', debe: Math.round(costoTotal), haber: 0 },
-        { cuentaId: 'a-mercaderia', cuentaCodigo: '1-1-300', cuentaNombre: 'Mercaderias', debe: 0, haber: Math.round(costoTotal) }
+        { ...costo, debe: Math.round(costoTotal), haber: 0 },
+        { ...mercaderias, debe: 0, haber: Math.round(costoTotal) }
       ],
       totalDebe: Math.round(costoTotal),
       totalHaber: Math.round(costoTotal),
       estado: 'pendiente' as const
     };
     dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-    showToast('success', 'Centralizacion Exitosa', `Asiento de Costo de Venta por ${formatCurrency(costoTotal)} generado correctamente.`);
+    showToast('success', 'Borrador generado', `Costo de venta estimado en ${formatCurrency(costoTotal)} (15% del inventario valorizado). Revisa el monto antes de contabilizar.`);
   };
 
   return (

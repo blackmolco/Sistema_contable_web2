@@ -703,6 +703,7 @@ export async function fetchHonorarios(): Promise<Honorario[]> {
     montoLiquido: r.montoLiquido as number,
     fechaPago: r.fechaPago ? (r.fechaPago as string).substring(0, 10) : '',
     estado: (r.estado as Honorario['estado']) || 'pendiente',
+    asientoId: (r.asientoId as string) || undefined,
   }));
 }
 
