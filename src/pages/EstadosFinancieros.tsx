@@ -17,6 +17,9 @@ import { formatCurrency } from '../utils/calculos';
 import { generarPDFEstadoFinanciero } from '../services/reportesPdf';
 import { CHART_PALETTE } from '../utils/chartPalette';
 import { useCuentasSistema } from '../hooks/useCuentasSistema';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -51,14 +54,17 @@ export default function EstadosFinancieros() {
   const { codigos: { utilidadesAcumuladas: CODIGO_UTILIDADES_ACUMULADAS } } = useCuentasSistema();
   const [fechaCorte, setFechaCorte] = useState(new Date().toISOString().slice(0, 10));
   const inicioEjercicio = `${fechaCorte.slice(0, 4)}-01-01`;
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
+  const pendientes = pendientesEntre(state.asientos, '', fechaCorte);
+  const sufijo = incluirPendientes && pendientes > 0 ? ' (BORRADOR)' : '';
 
-  // 1. Calcular saldos acumulados por cuenta desde asientos (excluir anulados)
+  // 1. Calcular saldos acumulados por cuenta desde los comprobantes del informe
   const saldosPorCuenta = useMemo(() => {
     const mapa = new Map<string, { debe: number; haber: number }>();
     const cuentaPorCodigo = new Map(state.cuentas.map(c => [c.codigo, c]));
-    for (const asiento of state.asientos) {
+    for (const asiento of asientos) {
       const fecha = asiento.fecha.slice(0, 10);
-      if (asiento.estado === 'anulado' || fecha > fechaCorte) continue;
+      if (fecha > fechaCorte) continue;
       for (const det of asiento.detalles) {
         const cuenta = cuentaPorCodigo.get(det.cuentaCodigo);
         // Las cuentas de resultado pertenecen solo al ejercicio seleccionado;
@@ -72,7 +78,7 @@ export default function EstadosFinancieros() {
       }
     }
     return mapa;
-  }, [state.asientos, state.cuentas, fechaCorte, inicioEjercicio]);
+  }, [asientos, state.cuentas, fechaCorte, inicioEjercicio]);
 
   // Si el ejercicio anterior aún no tiene un asiento formal de cierre, su
   // resultado debe presentarse como patrimonio acumulado. De lo contrario el
@@ -80,15 +86,15 @@ export default function EstadosFinancieros() {
   // estén correctamente contabilizados.
   const resultadoAcumuladoAnterior = useMemo(() => {
     const tipos = new Map(state.cuentas.map(c => [c.codigo, c.tipo]));
-    return state.asientos
-      .filter(a => a.estado !== 'anulado' && a.fecha.slice(0, 10) < inicioEjercicio)
+    return asientos
+      .filter(a => a.fecha.slice(0, 10) < inicioEjercicio)
       .reduce((total, asiento) => total + asiento.detalles.reduce((subtotal, detalle) => {
         const tipo = tipos.get(detalle.cuentaCodigo);
         if (tipo === 'ingreso') return subtotal + detalle.haber - detalle.debe;
         if (tipo === 'gasto') return subtotal - detalle.debe + detalle.haber;
         return subtotal;
       }, 0), 0);
-  }, [state.asientos, state.cuentas, inicioEjercicio]);
+  }, [asientos, state.cuentas, inicioEjercicio]);
 
   // 2. Saldo neto por cuenta (según su naturaleza)
   const filas = useMemo((): FilaCuenta[] => {
@@ -163,9 +169,9 @@ export default function EstadosFinancieros() {
   // 6. Evolución mensual para gráfico (últimos 6 meses con movimientos)
   const datosEvolucion = useMemo(() => {
     const porMes = new Map<string, { ingresos: number; gastos: number }>();
-    for (const asiento of state.asientos) {
+    for (const asiento of asientos) {
       const fecha = asiento.fecha.slice(0, 10);
-      if (asiento.estado === 'anulado' || fecha < inicioEjercicio || fecha > fechaCorte) continue;
+      if (fecha < inicioEjercicio || fecha > fechaCorte) continue;
       const mes = asiento.fecha.substring(0, 7); // "YYYY-MM"
       if (!porMes.has(mes)) porMes.set(mes, { ingresos: 0, gastos: 0 });
       const m = porMes.get(mes)!;
@@ -185,7 +191,7 @@ export default function EstadosFinancieros() {
         gastos:   Math.round(v.gastos   / 1000),
         resultado: Math.round((v.ingresos - v.gastos) / 1000),
       }));
-  }, [state.asientos, state.cuentas, fechaCorte, inicioEjercicio]);
+  }, [asientos, state.cuentas, fechaCorte, inicioEjercicio]);
 
   const hasDatos = filas.length > 0;
 
@@ -198,12 +204,13 @@ export default function EstadosFinancieros() {
           <p className="page-header-subtitle">Balance General y Estado de Resultados</p>
         </div>
         <Card><div className="max-w-xs"><Input type="date" label="Fecha de corte" value={fechaCorte} onChange={e => setFechaCorte(e.target.value)} /></div></Card>
+        <AvisoPendientes cantidad={pendientes} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
         <Card>
           <div className="py-16 text-center">
             <AlertCircle className="mx-auto mb-4 text-gray-300" size={48} />
-            <h3 className="text-lg font-medium text-gray-500 mb-2">Sin movimientos contables</h3>
+            <h3 className="text-lg font-medium text-gray-500 mb-2">Sin movimientos contabilizados</h3>
             <p className="text-sm text-gray-400">
-              Ingrese asientos contables para generar los estados financieros.
+              Contabilice comprobantes hasta la fecha de corte para generar los estados financieros.
             </p>
           </div>
         </Card>
@@ -234,7 +241,7 @@ export default function EstadosFinancieros() {
             icon={<Download size={16} />}
             onClick={() => {
               generarPDFEstadoFinanciero(
-                'Balance General',
+                `Balance General${sufijo}`,
                 [
                   { label: 'Activo Corriente',    valor: totalActivoCorriente },
                   { label: 'Activo No Corriente', valor: totalActivoNoCorriente },
@@ -257,7 +264,7 @@ export default function EstadosFinancieros() {
             icon={<Download size={16} />}
             onClick={() => {
               generarPDFEstadoFinanciero(
-                'Estado de Resultados',
+                `Estado de Resultados${sufijo}`,
                 [
                   ...cuentasIngresos.map(i => ({ label: i.nombre, valor:  i.saldo })),
                   { label: 'TOTAL INGRESOS',         valor: totalIngresos },
@@ -273,6 +280,8 @@ export default function EstadosFinancieros() {
           </Button>
         </div>
       </div>
+
+      <AvisoPendientes cantidad={pendientes} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
 
       <Card padding="sm" className="filter-bar">
         <div className="flex flex-wrap items-end justify-between gap-4">

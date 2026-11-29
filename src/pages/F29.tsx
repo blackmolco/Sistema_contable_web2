@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 import { Upload, FileText, Printer, CheckCircle2, AlertCircle, Save, RefreshCw, Info, Scale } from 'lucide-react';
 import { Card, Badge } from '../components/ui/Cards';
 import { formatCurrency, generateId } from '../utils/calculos';
@@ -113,12 +116,16 @@ export default function F29() {
     [state.honorarios, mesAuto, anioAuto]
   );
 
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
+  // Ultimo dia del periodo, como texto (sirve para comparar fechas AAAA-MM-DD).
+  const finPeriodo = `${anioAuto}-${String(mesAuto).padStart(2, '0')}-31`;
+
   const controlContable = useMemo(() => {
     const inicio = `${anioAuto}-${String(mesAuto).padStart(2, '0')}-01`;
-    const asientosPeriodo = state.asientos.filter(a => {
+    const asientosPeriodo = asientos.filter(a => {
       const fecha = a.fecha.slice(0, 10);
       const [anio, mes] = fecha.split('-').map(Number);
-      return anio === anioAuto && mes === mesAuto && a.estado !== 'anulado' && a.tipo !== 'traspaso' && !a.tipo?.startsWith('reverso:');
+      return anio === anioAuto && mes === mesAuto && a.tipo !== 'traspaso' && !a.tipo?.startsWith('reverso:');
     });
     let ivaDebitoMayor = 0;
     let ivaCreditoMayor = 0;
@@ -127,7 +134,7 @@ export default function F29() {
       if (d.cuentaCodigo === cod.ivaCredito) ivaCreditoMayor += d.debe - d.haber;
     }));
     let remanenteAnterior = 0;
-    state.asientos.filter(a => a.estado !== 'anulado' && a.fecha.slice(0, 10) < inicio).forEach(a => a.detalles.forEach(d => {
+    asientos.filter(a => a.fecha.slice(0, 10) < inicio).forEach(a => a.detalles.forEach(d => {
       if (d.cuentaCodigo === cod.remanenteIva) remanenteAnterior += d.debe - d.haber;
     }));
     const sinAsiento = datosDelSistema.documentos.filter(d => !d.asientoId).length;
@@ -139,7 +146,7 @@ export default function F29() {
       diferenciaDebito: datosDelSistema.ventasIva - ivaDebitoMayor,
       diferenciaCredito: datosDelSistema.comprasIva - ivaCreditoMayor,
     };
-  }, [state.asientos, datosDelSistema, mesAuto, anioAuto, cod.ivaDebito, cod.ivaCredito, cod.remanenteIva]);
+  }, [asientos, datosDelSistema, mesAuto, anioAuto, cod.ivaDebito, cod.ivaCredito, cod.remanenteIva]);
 
   const conciliado = Math.abs(controlContable.diferenciaDebito) < 1 && Math.abs(controlContable.diferenciaCredito) < 1 && controlContable.sinAsiento === 0;
 
@@ -200,6 +207,14 @@ export default function F29() {
   const totalHaberCierre = detallesCierre.reduce((acc, d) => acc + d.haber, 0);
 
   const generarAsientoCierreIva = () => {
+    // El cierre se calcula con saldos definitivos: no puede haber IVA sin contabilizar.
+    const cuentasIva = new Set([cod.ivaDebito, cod.ivaCredito, cod.remanenteIva]);
+    const ivaPendiente = state.asientos.filter(a => a.estado === 'pendiente' && a.glosa !== glosaCierreIva
+      && a.fecha.slice(0, 10) <= finPeriodo && a.detalles.some(d => cuentasIva.has(d.cuentaCodigo)));
+    if (ivaPendiente.length > 0) {
+      showToast('error', 'Hay IVA sin contabilizar', `Contabiliza primero los comprobantes ${ivaPendiente.map(a => `#${a.numero}`).join(', ')}.`);
+      return;
+    }
     if (!conciliado) {
       showToast('error', 'Período no conciliado', 'Corrige los documentos sin asiento y las diferencias entre libros y mayor antes de cerrar el IVA.');
       return;
@@ -222,7 +237,7 @@ export default function F29() {
       detalles: detallesCierre,
       totalDebe: totalDebeCierre,
       totalHaber: totalHaberCierre,
-      estado: 'pendiente' as const,
+      estado: 'contabilizado' as const,
       tipo: 'traspaso'
     };
 
@@ -333,7 +348,7 @@ export default function F29() {
         detalles,
         totalDebe: comprasNeto + comprasIva,
         totalHaber: comprasNeto + comprasIva,
-        estado: 'pendiente',
+        estado: 'contabilizado',
       },
     });
 
@@ -397,6 +412,8 @@ export default function F29() {
           Generar PDF Oficial
         </button>
       </div>
+
+      <AvisoPendientes cantidad={pendientesEntre(state.asientos, '', finPeriodo)} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
 
       <Card className="no-print">
         <div className="mb-4 flex items-center justify-between gap-3">

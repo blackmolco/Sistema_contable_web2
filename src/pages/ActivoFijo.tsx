@@ -259,7 +259,7 @@ export default function ActivoFijo() {
       detalles: detallesAsiento,
       totalDebe: tDebe,
       totalHaber: tHaber,
-      estado: 'pendiente' as const,
+      estado: 'contabilizado' as const,
       tipo: 'traspaso'
     };
 
@@ -334,7 +334,7 @@ export default function ActivoFijo() {
       detalles: detallesAsiento,
       totalDebe: tDebe,
       totalHaber: tHaber,
-      estado: 'pendiente' as const,
+      estado: 'contabilizado' as const,
       tipo: 'traspaso'
     };
 

@@ -421,10 +421,11 @@ export function generarPDFAsientos(
     fecha: string; numero: number; glosa: string;
     detalles: { cuenta: string; nombre: string; debe: number; haber: number }[];
     totalDebe: number; totalHaber: number;
-  }[]
+  }[],
+  borrador = false,
 ) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  agregarHeader(doc, 'Libro Diario', 'Detalle de Asientos Contables');
+  agregarHeader(doc, borrador ? 'Libro Diario (BORRADOR)' : 'Libro Diario', borrador ? 'Incluye comprobantes pendientes de contabilizar' : 'Detalle de Asientos Contables');
 
   autoTable(doc, {
     startY: 54,
@@ -468,13 +469,14 @@ export function generarPDFMayorContable(
   cuentaNombre: string,
   movimientos: { fecha: string; numeroAsiento: number; glosa: string; debe: number; haber: number; saldo: number }[],
   fechaDesde?: string,
-  fechaHasta?: string
+  fechaHasta?: string,
+  borrador = false,
 ) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const rango = fechaDesde && fechaHasta
     ? `${format(new Date(fechaDesde + 'T12:00:00'), "dd/MM/yyyy")} – ${format(new Date(fechaHasta + 'T12:00:00'), "dd/MM/yyyy")}`
     : format(new Date(), "dd 'de' MMMM yyyy", { locale: es });
-  agregarHeader(doc, `Libro Mayor — ${cuentaCodigo}`, `${cuentaNombre} | ${rango}`);
+  agregarHeader(doc, `Libro Mayor — ${cuentaCodigo}${borrador ? ' (BORRADOR)' : ''}`, `${cuentaNombre} | ${rango}`);
 
   const totalDebe = movimientos.reduce((s, m) => s + m.debe, 0);
   const totalHaber = movimientos.reduce((s, m) => s + m.haber, 0);

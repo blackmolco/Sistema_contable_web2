@@ -10,6 +10,9 @@ import { formatCurrency, formatDate } from '../utils/calculos';
 import { getBrandRgb } from '../utils/brandColor';
 import { anioMesDe } from '../utils/periodo';
 import { useCuentasSistema } from '../hooks/useCuentasSistema';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 
 interface FilaBalance8 {
   codigo: string; nombre: string; tipo: string;
@@ -23,6 +26,7 @@ const celda = (valor: number) => valor ? formatCurrency(valor) : '';
 export default function BalanceOchoColumnas() {
   const { codigos: { utilidadesAcumuladas: CODIGO_UTILIDADES_ACUMULADAS } } = useCuentasSistema();
   const { state } = useApp();
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
   const hoy = new Date();
   const [anioCorte, setAnioCorte] = useState(String(hoy.getFullYear()));
   const [mesCorte, setMesCorte] = useState(String(hoy.getMonth() + 1));
@@ -40,8 +44,8 @@ export default function BalanceOchoColumnas() {
     const tipoPorCodigo = new Map(state.cuentas.map(c => [c.codigo, c.tipo]));
     let resultadoAnteriorDebe = 0;
     let resultadoAnteriorHaber = 0;
-    state.asientos
-      .filter(a => a.estado !== 'anulado' && a.fecha.slice(0, 10) <= fechaFin)
+    asientos
+      .filter(a => a.fecha.slice(0, 10) <= fechaFin)
       .forEach(asiento => asiento.detalles.forEach(detalle => {
         const tipo = tipoPorCodigo.get(detalle.cuentaCodigo) ?? 'activo';
         const actual = movimientos.get(detalle.cuentaCodigo) ?? { nombre: detalle.cuentaNombre, tipo, anteriorDebe: 0, anteriorHaber: 0, periodoDebe: 0, periodoHaber: 0 };
@@ -111,7 +115,11 @@ export default function BalanceOchoColumnas() {
       else filasCalculadas.push(actualizada);
     }
     return filasCalculadas.sort((a, b) => a.codigo.localeCompare(b.codigo));
-  }, [state.asientos, state.cuentas, fechaInicio, fechaFin, CODIGO_UTILIDADES_ACUMULADAS]);
+  }, [asientos, state.cuentas, fechaInicio, fechaFin, CODIGO_UTILIDADES_ACUMULADAS]);
+
+  const pendientes = pendientesEntre(state.asientos, '', fechaFin);
+  const esBorrador = incluirPendientes && pendientes > 0;
+  const sufijo = esBorrador ? '_BORRADOR' : '';
 
   const totales = useMemo(() => filas.reduce((t, f) => ({
     sumasDebe: t.sumasDebe + f.sumasDebe, sumasHaber: t.sumasHaber + f.sumasHaber,
@@ -134,9 +142,9 @@ export default function BalanceOchoColumnas() {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const brand = getBrandRgb();
     doc.setFontSize(14); doc.setTextColor(...brand);
-    doc.text('BALANCE DE COMPROBACION Y DE SALDOS - 8 COLUMNAS', 148.5, 13, { align: 'center' });
+    doc.text(`BALANCE DE COMPROBACION Y DE SALDOS - 8 COLUMNAS${esBorrador ? ' (BORRADOR)' : ''}`, 148.5, 13, { align: 'center' });
     doc.setFontSize(9); doc.setTextColor(70);
-    doc.text(`Periodo: ${formatDate(fechaInicio)} al ${formatDate(fechaFin)}`, 148.5, 19, { align: 'center' });
+    doc.text(`Periodo: ${formatDate(fechaInicio)} al ${formatDate(fechaFin)}${esBorrador ? ' - Incluye comprobantes pendientes' : ''}`, 148.5, 19, { align: 'center' });
     autoTable(doc, {
       startY: 24,
       head: [[{ content: 'Cuenta', colSpan: 2 }, { content: 'Sumas', colSpan: 2 }, { content: 'Saldos', colSpan: 2 }, { content: 'Inventario', colSpan: 2 }, { content: 'Resultados', colSpan: 2 }], ['Codigo', 'Nombre', 'Debe', 'Haber', 'Deudor', 'Acreedor', 'Activo', 'Pasivo', 'Perdida', 'Ganancia']],
@@ -146,7 +154,7 @@ export default function BalanceOchoColumnas() {
       columnStyles: { 0: { halign: 'left', cellWidth: 23 }, 1: { halign: 'left', cellWidth: 53 } },
       didDrawPage: data => { doc.setFontSize(7); doc.setTextColor(110); doc.text(`Pagina ${data.pageNumber}`, 282, 202, { align: 'right' }); },
     });
-    doc.save(`Balance_8_Columnas_${fechaFin}.pdf`);
+    doc.save(`Balance_8_Columnas_${fechaFin}${sufijo}.pdf`);
   };
 
   const exportarExcel = () => {
@@ -154,13 +162,14 @@ export default function BalanceOchoColumnas() {
     datos.push({ Codigo: '', Cuenta: 'TOTALES', 'Sumas Debe': totales.sumasDebe, 'Sumas Haber': totales.sumasHaber, 'Saldo Deudor': totales.saldoDeudor, 'Saldo Acreedor': totales.saldoAcreedor, 'Inventario Activo': totales.inventarioActivo, 'Inventario Pasivo': totales.inventarioPasivo, 'Resultado Perdida': totales.resultadoPerdida, 'Resultado Ganancia': totales.resultadoGanancia });
     const hoja = XLSX.utils.json_to_sheet(datos); hoja['!cols'] = [{ wch: 18 }, { wch: 42 }, ...Array(8).fill({ wch: 16 })];
     const libro = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(libro, hoja, 'Balance 8 Columnas');
-    XLSX.writeFile(libro, `Balance_8_Columnas_${fechaFin}.xlsx`);
+    XLSX.writeFile(libro, `Balance_8_Columnas_${fechaFin}${sufijo}.xlsx`);
   };
 
   return <div className="space-y-6">
     <div className="page-header"><div><h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Balance de 8 Columnas</h1><p className="page-header-subtitle">Balance de comprobación y saldos del período</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" icon={<FileSpreadsheet size={16}/>} onClick={exportarExcel} disabled={!filas.length}>Traspasar a Excel</Button><Button icon={<Download size={16}/>} onClick={exportarPDF} disabled={!filas.length}>Descargar PDF</Button></div></div>
     <Card className="filter-bar"><div className="grid w-full gap-4 sm:grid-cols-3"><Select label="Tipo de corte" value={tipoCorte} onChange={e => setTipoCorte(e.target.value as 'mensual' | 'anual')} options={[{ value: 'mensual', label: 'Mensual acumulado' }, { value: 'anual', label: 'Año completo' }]} /><Select label="Año" value={anioCorte} onChange={e => setAnioCorte(e.target.value)} options={aniosDisponibles.map(a => ({ value: String(a), label: String(a) }))} /><Select label="Mes de corte" value={mesCorte} disabled={tipoCorte === 'anual'} onChange={e => setMesCorte(e.target.value)} options={meses.map((label, i) => ({ value: String(i + 1), label }))} /></div><p className="w-full text-xs text-gray-500 dark:text-gray-400">{tipoCorte === 'anual' ? `Acumulado del año ${anioCorte}` : `Acumulado desde enero hasta ${meses[Number(mesCorte) - 1]} de ${anioCorte}`}. Las cuentas permanentes incluyen sus saldos de apertura.</p></Card>
-    {!filas.length ? <Card><div className="flex flex-col items-center gap-3 py-12 text-gray-400"><AlertCircle size={36}/><p>No hay movimientos en el período seleccionado.</p></div></Card> : <Card padding="none">
+    <AvisoPendientes cantidad={pendientes} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
+    {!filas.length ? <Card><div className="flex flex-col items-center gap-3 py-12 text-gray-400"><AlertCircle size={36}/><p>No hay movimientos contabilizados en el período seleccionado.</p></div></Card> : <Card padding="none">
       <div className="table-scroll"><table className="ledger-table w-full min-w-[960px] border-collapse text-[11px]"><thead className="sticky top-0 z-10 text-white"><tr className="bg-primary"><th rowSpan={2} className="border border-white/20 px-1.5 py-3 text-left">Código</th><th rowSpan={2} className="min-w-64 border border-white/20 px-1.5 py-3 text-left">Cuenta</th>{['Sumas','Saldos','Inventario','Resultados'].map(x=><th key={x} colSpan={2} className="border border-white/20 px-2 py-2">{x}</th>)}</tr><tr className="bg-[var(--brand-dark)]">{['Debe','Haber','Deudor','Acreedor','Activo','Pasivo','Pérdida','Ganancia'].map(x=><th key={x} className="border border-white/20 px-2 py-2 text-right">{x}</th>)}</tr></thead>
       <tbody>{filas.map((f,i)=><tr key={f.codigo} className={i%2?'bg-gray-50 dark:bg-gray-800/40':'bg-white dark:bg-gray-900'}><td className="whitespace-nowrap border px-1.5 py-2 font-data dark:border-gray-700 md:sticky md:left-0 md:w-[84px] md:min-w-[84px] md:bg-inherit">{f.codigo}</td><td className="border px-1.5 py-2 dark:border-gray-700 md:sticky md:left-[84px] md:bg-inherit">{f.nombre}</td>{valores(f).map((v,j)=><td key={j} className="border px-1.5 py-2 text-right font-data tabular-nums dark:border-gray-700">{celda(v)}</td>)}</tr>)}</tbody>
       <tfoot><tr className="bg-primary font-bold text-white"><td colSpan={2} className="border border-white/20 px-1.5 py-3">TOTALES</td>{valoresTotales.map((v,j)=><td key={j} className="border border-white/20 px-1.5 py-3 text-right font-data">{celda(v)}</td>)}</tr></tfoot></table></div>

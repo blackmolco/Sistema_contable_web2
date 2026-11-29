@@ -126,11 +126,18 @@ export default function CentralizacionLibros() {
     setBusquedaCuenta('');
   };
 
-  // ─── Eliminar asientos anteriores del mismo tipo y período ─────────────────
-  const eliminarAsientosExistentes = (prefijo: string, periodo: string) => {
-    state.asientos
-      .filter(a => a.glosa.includes(prefijo) && a.glosa.includes(periodo))
-      .forEach(a => dispatch({ type: 'DELETE_ASIENTO', payload: a.id }));
+  // ─── Reemplazar asientos anteriores del mismo tipo y período ───────────────
+  // Un borrador se reemplaza. Uno contabilizado se conserva: hay que anularlo
+  // antes, porque el servidor no permite borrarlo y quedaría duplicado.
+  const reemplazarAnteriores = (prefijo: string, periodo: string): boolean => {
+    const anteriores = state.asientos.filter(a => a.glosa.includes(prefijo) && a.glosa.includes(periodo));
+    const contabilizado = anteriores.find(a => a.estado === 'contabilizado');
+    if (contabilizado) {
+      showToast('warning', 'Ya está contabilizado', `El comprobante #${contabilizado.numero} ya registra este período. Anúlalo en Asientos Contables para volver a generarlo.`);
+      return false;
+    }
+    anteriores.filter(a => a.estado === 'pendiente').forEach(a => dispatch({ type: 'DELETE_ASIENTO', payload: a.id }));
+    return true;
   };
 
   // ─── Generar asiento de ventas/boletas directamente ─────────────────────────
@@ -138,7 +145,7 @@ export default function CentralizacionLibros() {
     const esBoleta = tipo === 'boletas';
     const nombreTipo = esBoleta ? 'Boletas Emitidas' : 'Ventas (Facturas)';
     const periodo = `${MESES_NOMBRE[mes - 1]} ${anio}`;
-    eliminarAsientosExistentes(`Centralización ${nombreTipo}`, periodo);
+    if (!reemplazarAnteriores(`Centralización ${nombreTipo}`, periodo)) return;
 
     // Boletas: Banco a Venta + IVA (ya pagadas)
     // Facturas: CxC a Venta + IVA (por cobrar)
@@ -174,7 +181,7 @@ export default function CentralizacionLibros() {
       detalles,
       totalDebe: totalFinal,
       totalHaber: totalNeto + totalIva,
-      estado: 'pendiente' as const,
+      estado: 'contabilizado' as const,
     };
 
     dispatch({ type: 'ADD_ASIENTO', payload: asiento });
@@ -193,7 +200,7 @@ export default function CentralizacionLibros() {
     }
 
     const periodo = `${MESES_NOMBRE[mes - 1]} ${anio}`;
-    eliminarAsientosExistentes('Centralización Libro de Compras', periodo);
+    if (!reemplazarAnteriores('Centralización Libro de Compras', periodo)) return;
     const detalles: any[] = [];
 
     // Un cargo por proveedor a su cuenta de gasto
@@ -232,7 +239,7 @@ export default function CentralizacionLibros() {
       detalles,
       totalDebe: totalNeto + totalIva,
       totalHaber: totalFinal,
-      estado: 'pendiente' as const,
+      estado: 'contabilizado' as const,
     };
 
     dispatch({ type: 'ADD_ASIENTO', payload: asiento });

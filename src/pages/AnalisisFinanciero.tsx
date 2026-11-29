@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 import {
   TrendingUp,
   TrendingDown,
@@ -37,6 +40,8 @@ export default function AnalisisFinancieroPage() {
     costoInventario: 0,
   });
 
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
+
   // ── Derivar datos desde asientos contables ────────────────────────────────
   const datosDesdeAsientos = useMemo(() => {
     const tipoPorCodigo = new Map<string, string>();
@@ -44,7 +49,7 @@ export default function AnalisisFinancieroPage() {
 
     const saldos = new Map<string, { debe: number; haber: number; tipo: string; nombre: string }>();
 
-    state.asientos.filter((a) => a.estado !== 'anulado').forEach((asiento) => {
+    asientos.forEach((asiento) => {
       asiento.detalles.forEach((d) => {
         if (!saldos.has(d.cuentaCodigo)) {
           saldos.set(d.cuentaCodigo, {
@@ -117,9 +122,9 @@ export default function AnalisisFinancieroPage() {
       cuentasPorPagar: Math.round(cuentasPorPagar),
       costoInventario: Math.round(costoVentas),
     };
-  }, [state.asientos, state.cuentas]);
+  }, [asientos, state.cuentas]);
 
-  const tieneAsientos = state.asientos.filter((a) => a.estado !== 'anulado').length > 0;
+  const tieneAsientos = asientos.length > 0;
 
   const cargarDesdeAsientos = () => {
     setFormData(datosDesdeAsientos);
@@ -172,6 +177,7 @@ export default function AnalisisFinancieroPage() {
 
   return (
     <div className="space-y-6">
+      <AvisoPendientes cantidad={pendientesEntre(state.asientos)} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

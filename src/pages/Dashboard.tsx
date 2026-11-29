@@ -334,7 +334,7 @@ export default function Dashboard() {
   // Datos de distribución desde gastos reales
   const datosDistribucion = useMemo(() => {
     const gastosPorTipo: Record<string, number> = {};
-    state.asientos.forEach(a => {
+    state.asientos.filter(a => a.estado !== 'anulado').forEach(a => {
       a.detalles?.forEach(det => {
         const cod = det.cuentaCodigo || '';
         if (esCuentaGasto(cod) && det.debe) {

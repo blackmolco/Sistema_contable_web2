@@ -5,6 +5,9 @@ import { Button, Input } from '../components/ui/FormElements';
 import { useApp } from '../context/AppContext';
 import { formatCurrency, formatDate } from '../utils/calculos';
 import { generarPDFMayorContable } from '../services/reportesPdf';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 
 interface MovimientoMayor {
   fecha: string;
@@ -27,8 +30,9 @@ export default function MayorContable() {
   const [cuentaSeleccionada, setCuentaSeleccionada] = useState<string>('');
   const [vistaT, setVistaT] = useState(false);
 
-  // Los comprobantes anulados no cuentan en el mayor.
-  const asientosVigentes = useMemo(() => state.asientos.filter((a) => a.estado !== 'anulado'), [state.asientos]);
+  // El mayor se arma con lo contabilizado; los pendientes, solo como borrador.
+  const { asientos: asientosVigentes, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
+  const pendientes = pendientesEntre(state.asientos, '', fechaHasta);
 
   // 1. Extraer todas las cuentas únicas que tienen movimientos
   const cuentasUnicas = useMemo(() => {
@@ -52,8 +56,9 @@ export default function MayorContable() {
 
   // Auto-seleccionar la primera cuenta disponible
   useEffect(() => {
-    if (!cuentaSeleccionada && cuentasUnicas.length > 0) {
-      setCuentaSeleccionada(cuentasUnicas[0].codigo);
+    // Al quitar los pendientes, la cuenta elegida puede quedar sin movimientos.
+    if (!cuentasUnicas.some((c) => c.codigo === cuentaSeleccionada)) {
+      setCuentaSeleccionada(cuentasUnicas[0]?.codigo ?? '');
     }
   }, [cuentasUnicas]);
 
@@ -125,7 +130,8 @@ export default function MayorContable() {
       infoCuenta?.nombre ?? cuentaSeleccionada,
       movimientosMayor,
       fechaDesde || undefined,
-      fechaHasta || undefined
+      fechaHasta || undefined,
+      incluirPendientes && pendientes > 0,
     );
   };
 
@@ -187,6 +193,8 @@ export default function MayorContable() {
           </Button>
         </div>
       </div>
+
+      <AvisoPendientes cantidad={pendientes} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Panel Izquierdo: Selector de Cuentas */}

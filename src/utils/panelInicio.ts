@@ -59,7 +59,7 @@ export function pendientesEmpresa({ asientos, cuentas, periodo, indicadoresCarga
     const hasta = nombreMes(meses[meses.length - 1]);
     lista.push({
       id: 'comprobantes', titulo: `${porAprobar.length} comprobante(s) pendiente(s)`,
-      detalle: `De ${desde === hasta ? desde : `${desde} a ${hasta}`}. Falta revisarlos y contabilizarlos.`,
+      detalle: `De ${desde === hasta ? desde : `${desde} a ${hasta}`}. No entran en los libros ni informes hasta contabilizarlos.`,
       destino: '/asientos?estado=pendiente', accion: 'Ver comprobantes',
     });
   }

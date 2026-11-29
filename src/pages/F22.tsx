@@ -4,6 +4,9 @@ import { useApp } from '../context/AppContext';
 import { Card } from '../components/ui/Cards';
 import { Button, Input, Select } from '../components/ui/FormElements';
 import { anioMesDe } from '../utils/periodo';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 
 // Tasa impuesto de primera categoría por año tributario
 const TASA_PRIMERA_CATEGORIA: Record<number, number> = {
@@ -58,18 +61,18 @@ export default function F22() {
   const [manual, setManual] = useState<F22State>(emptyState(AÑO_ACTUAL));
   const [modoEdicion, setModoEdicion] = useState(false);
 
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
+
   /* ─── Pre-carga desde asientos ──────────────────────────── */
   const datosSistema = useMemo(() => {
     const añoComercial = añoSel - 1;
-    const asientos = (state.asientos ?? []).filter(a => {
-      const año = anioMesDe(a.fecha)?.anio; // por texto: new Date() corre el 1 de enero al año anterior
-      return año === añoComercial && a.estado !== 'anulado';
-    });
+    // por texto: new Date() corre el 1 de enero al año anterior
+    const delAnio = asientos.filter(a => anioMesDe(a.fecha)?.anio === añoComercial);
 
     let ingresos = 0;
     let gastos = 0;
 
-    asientos.forEach(asiento => {
+    delAnio.forEach(asiento => {
       asiento.detalles.forEach(d => {
         const cuenta = (state.cuentas ?? []).find(c => c.id === d.cuentaId);
         if (!cuenta) return;
@@ -90,7 +93,7 @@ export default function F22() {
     }).reduce((s, h) => s + (h.montoBruto ?? 0), 0);
 
     return { ingresos: Math.max(0, ingresos), gastos: Math.max(0, gastos), honorarios };
-  }, [añoSel, state.asientos, state.cuentas, state.honorarios]);
+  }, [añoSel, asientos, state.cuentas, state.honorarios]);
 
   /* ─── Valores efectivos (manual override si modoEdicion) ── */
   const vals = modoEdicion ? manual : {
@@ -310,6 +313,10 @@ export default function F22() {
           </Button>
         </div>
       </div>
+
+      {tabActiva === 'f22' && (
+        <AvisoPendientes cantidad={pendientesEntre(state.asientos ?? [], `${añoSel - 1}-01-01`, `${añoSel - 1}-12-31`)} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 dark:border-gray-700">

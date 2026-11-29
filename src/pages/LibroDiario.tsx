@@ -6,6 +6,9 @@ import { Button, Input, Select } from '../components/ui/FormElements';
 import { useApp } from '../context/AppContext';
 import { formatCurrency, formatDate } from '../utils/calculos';
 import { anioMesDe } from '../utils/periodo';
+import { useAsientosInforme } from '../hooks/useAsientosInforme';
+import { AvisoPendientes } from '../components/AvisoPendientes';
+import { pendientesEntre } from '../utils/informes';
 import { generarPDFAsientos } from '../services/reportesPdf';
 
 const MESES_OPTIONS = [
@@ -38,6 +41,7 @@ const TIPO_LABEL: Record<string, string> = {
 
 export default function LibroDiario() {
   const { state } = useApp();
+  const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
   const [searchTerm, setSearchTerm] = useState('');
   const [mesFiltro, setMesFiltro] = useState('0');
   // Sin año por defecto, "Enero" mezclaba enero de todos los años bajo un
@@ -53,9 +57,16 @@ export default function LibroDiario() {
   const mesFiltroNum = Number(mesFiltro);
   const anioFiltroNum = Number(anioFiltro);
 
-  const asientosOrdenados = [...state.asientos]
+  const mesTexto = String(mesFiltroNum).padStart(2, '0');
+  const pendientes = pendientesEntre(
+    state.asientos,
+    `${anioFiltro}-${mesFiltroNum ? mesTexto : '01'}-01`,
+    `${anioFiltro}-${mesFiltroNum ? mesTexto : '12'}-31`,
+  );
+  const esBorrador = incluirPendientes && pendientes > 0;
+
+  const asientosOrdenados = [...asientos]
     .filter(a => {
-      if (a.estado === 'anulado') return false; // los anulados quedan fuera del libro
       const periodo = anioMesDe(a.fecha); // por texto: new Date() corre el dia 1 al mes anterior
       const coincideAnio = periodo?.anio === anioFiltroNum;
       const coincideMes = periodo?.mes === mesFiltroNum || mesFiltroNum === 0;
@@ -86,7 +97,8 @@ export default function LibroDiario() {
         })),
         totalDebe: a.totalDebe,
         totalHaber: a.totalHaber,
-      }))
+      })),
+      esBorrador,
     );
   };
 
@@ -157,6 +169,8 @@ export default function LibroDiario() {
           </p>
         )}
       </Card>
+
+      <AvisoPendientes cantidad={pendientes} incluir={incluirPendientes} onCambiar={setIncluirPendientes} />
 
       {/* Vista Imprimible del Libro */}
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden print:border-none print:shadow-none">

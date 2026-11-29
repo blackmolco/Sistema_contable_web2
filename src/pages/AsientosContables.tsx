@@ -13,6 +13,7 @@ import { corregirAsiento, reversarAsiento, updateAsientoEstado } from '../servic
 import { apiFetch } from '../services/httpClient';
 import { useAppStore } from '../stores/appStore';
 import { documentoDelMes, etiquetasDeSueldo, saldosPorDocumento,trabajadoresAuxiliares, TrabajadorAuxiliar } from '../utils/auxiliarTrabajador';
+import { contabilizarEnLote } from '../utils/informes';
 
 export default function AsientosContables() {
   const { state, dispatch, showToast } = useApp();
@@ -37,6 +38,9 @@ export default function AsientosContables() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmAnularId, setConfirmAnularId] = useState<string | null>(null);
   const [anulando, setAnulando] = useState(false);
+  const [seleccion, setSeleccion] = useState<string[]>([]);
+  const [confirmarLote, setConfirmarLote] = useState(false);
+  const [contabilizando, setContabilizando] = useState(false);
   const [reversoId, setReversoId] = useState<string | null>(null);
   const [motivoReverso, setMotivoReverso] = useState('');
   const [motivoCorreccion, setMotivoCorreccion] = useState('');
@@ -137,6 +141,11 @@ export default function AsientosContables() {
     const coincideGlosa = glosaBusqueda === '' || a.glosa.toLowerCase().includes(glosaBusqueda.trim().toLowerCase());
     return coincideAnio && coincideMes && coincideEstado && coincideNumero && coincideGlosa;
   });
+
+  // Solo se contabiliza lo marcado que ademas esta a la vista con los filtros.
+  const pendientesVisibles = asientosFiltrados.filter((a) => a.estado === 'pendiente');
+  const seleccionados = pendientesVisibles.filter((a) => seleccion.includes(a.id));
+  const todosMarcados = pendientesVisibles.length > 0 && seleccionados.length === pendientesVisibles.length;
 
   // Cuentas disponibles como options para Select
   const cuentasDisponibles = (state.cuentas ?? []).filter((c) => c.permiteMovimiento);
@@ -387,7 +396,8 @@ export default function AsientosContables() {
   const diferencia = Math.round((totales.debe - totales.haber) * 100) / 100;
   const balanceado = Math.abs(diferencia) <= 0.01;
 
-  const handleSubmit = async () => {
+  // Guardar contabiliza. El borrador es la excepcion y se pide aparte.
+  const handleSubmit = async (comoBorrador = false) => {
     const result = AsientoContableSchema.safeParse({
       fecha: formData.fecha,
       descripcion: formData.glosa,
@@ -421,7 +431,7 @@ export default function AsientosContables() {
       detalles: formData.detalles,
       totalDebe: totales.debe,
       totalHaber: totales.haber,
-      estado: 'pendiente',
+      estado: comoBorrador ? 'pendiente' : 'contabilizado',
     };
 
     if (editingAsiento?.estado === 'contabilizado') {
@@ -443,13 +453,9 @@ export default function AsientosContables() {
       return;
     }
 
-    if (editingAsiento) {
-      dispatch({ type: 'UPDATE_ASIENTO', payload: nuevoAsiento });
-      showToast('success', 'Éxito', 'Asiento actualizado');
-    } else {
-      dispatch({ type: 'ADD_ASIENTO', payload: nuevoAsiento });
-      showToast('success', 'Éxito', 'Asiento creado');
-    }
+    dispatch({ type: editingAsiento ? 'UPDATE_ASIENTO' : 'ADD_ASIENTO', payload: nuevoAsiento });
+    showToast('success', comoBorrador ? 'Borrador guardado' : 'Comprobante contabilizado',
+      comoBorrador ? 'Queda pendiente: no entra en los libros ni informes.' : 'Ya figura en los libros e informes.');
 
     cerrarModalEdicion();
   };
@@ -481,6 +487,19 @@ export default function AsientosContables() {
     } finally {
       setAnulando(false);
     }
+  };
+
+  const contabilizarSeleccionados = async () => {
+    if (contabilizando || seleccionados.length === 0) return;
+    setContabilizando(true);
+    const { hechos, fallidos } = await contabilizarEnLote(seleccionados, (id) => updateAsientoEstado(id, 'contabilizado'));
+    if (hechos > 0) showToast('success', 'Comprobantes contabilizados', `${hechos} de ${seleccionados.length} quedaron contabilizados.`);
+    if (fallidos.length > 0) showToast('error', `Quedaron pendientes: ${fallidos.map((f) => `#${f.numero}`).join(', ')}`, fallidos[0].motivo);
+    setContabilizando(false);
+    setConfirmarLote(false);
+    setSeleccion([]);
+    // Recarga desde el servidor: la pantalla muestra lo que realmente quedó guardado.
+    window.dispatchEvent(new Event('scc:login'));
   };
 
   const confirmarReverso = async () => {
@@ -608,6 +627,22 @@ export default function AsientosContables() {
 
       {/* Lista */}
       <Card padding="none">
+        {pendientesVisibles.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={todosMarcados}
+                onChange={() => setSeleccion(todosMarcados ? [] : pendientesVisibles.map((a) => a.id))}
+              />
+              Seleccionar {pendientesVisibles.length === 1 ? 'el pendiente' : `los ${pendientesVisibles.length} pendientes`} de la lista
+            </label>
+            <Button size="sm" icon={<CheckCircle size={15} />} disabled={seleccionados.length === 0} onClick={() => setConfirmarLote(true)}>
+              Contabilizar seleccionados ({seleccionados.length})
+            </Button>
+          </div>
+        )}
         <div className="overflow-x-auto overflow-y-auto max-h-[70vh]">
         <table className="w-full table-modern">
           <thead className="sticky top-0 z-10 bg-white dark:bg-gray-800">
@@ -646,7 +681,17 @@ export default function AsientosContables() {
             ) : (
               asientosFiltrados.map((asiento) => (
                 <tr key={asiento.id} className="odd:bg-gray-50/50 dark:odd:bg-gray-800/30 hover:bg-blue-50 dark:hover:bg-gray-700/50">
-                  <td className="px-4 py-3 text-sm font-data font-medium text-gray-900 dark:text-gray-100">
+                  <td className="whitespace-nowrap px-4 py-3 text-sm font-data font-medium text-gray-900 dark:text-gray-100">
+                    {pendientesVisibles.length > 0 && (
+                      <input
+                        type="checkbox"
+                        className={`mr-2 h-4 w-4 align-middle ${asiento.estado === 'pendiente' ? '' : 'invisible'}`}
+                        disabled={asiento.estado !== 'pendiente'}
+                        checked={asiento.estado === 'pendiente' && seleccion.includes(asiento.id)}
+                        onChange={(e) => setSeleccion((s) => (e.target.checked ? [...s, asiento.id] : s.filter((id) => id !== asiento.id)))}
+                        aria-label={`Seleccionar asiento #${asiento.numero}`}
+                      />
+                    )}
                     #{asiento.numero}
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
@@ -766,6 +811,17 @@ export default function AsientosContables() {
         )}
       </Modal>
 
+      <ConfirmDialog
+        isOpen={confirmarLote}
+        onClose={() => { if (!contabilizando) setConfirmarLote(false); }}
+        onConfirm={contabilizarSeleccionados}
+        title="Contabilizar comprobantes"
+        message={`Se contabilizarán ${seleccionados.length} comprobante(s): ${seleccionados.map((a) => `#${a.numero}`).join(', ')}. Total Debe ${formatCurrency(seleccionados.reduce((s, a) => s + a.totalDebe, 0))}. Después solo se pueden corregir con un reverso.`}
+        confirmText="Contabilizar"
+        variant="warning"
+        loading={contabilizando}
+      />
+
       {/* Modal Asiento */}
       <Modal
         isOpen={showModal}
@@ -778,8 +834,18 @@ export default function AsientosContables() {
             <Button variant="secondary" onClick={cerrarModalEdicion}>
               Cancelar
             </Button>
+            {editingAsiento?.estado !== 'contabilizado' && (
+              <Button
+                variant="ghost"
+                onClick={() => handleSubmit(true)}
+                disabled={!balanceado || formData.detalles.length === 0}
+                title="Queda pendiente: se puede editar y no entra en los informes"
+              >
+                Guardar como borrador
+              </Button>
+            )}
             <Button
-              onClick={handleSubmit}
+              onClick={() => handleSubmit()}
               disabled={guardandoCorreccion || !balanceado || formData.detalles.length === 0}
               title={
                 formData.detalles.length === 0
@@ -789,7 +855,7 @@ export default function AsientosContables() {
                   : undefined
               }
             >
-              {guardandoCorreccion ? 'Guardando...' : editingAsiento?.estado === 'contabilizado' ? 'Generar corrección' : editingAsiento ? 'Actualizar' : 'Crear Asiento'}
+              {guardandoCorreccion ? 'Guardando...' : editingAsiento?.estado === 'contabilizado' ? 'Generar corrección' : 'Guardar y contabilizar'}
             </Button>
           </>
         }

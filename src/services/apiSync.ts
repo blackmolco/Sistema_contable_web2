@@ -253,6 +253,8 @@ export async function bulkUpsertEntidades(filas: BulkEntidadFila[], tipo: Entida
 const estadoToBackend: Record<string, string> = {
   // Compatibilidad de lectura/escritura con respaldos antiguos.
   aprobado: 'contabilizado',
+  // Sin esta linea todo lo guardado como contabilizado llegaba como pendiente.
+  contabilizado: 'contabilizado',
   pendiente: 'pendiente',
   anulado: 'anulado',
 };
