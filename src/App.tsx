@@ -9,6 +9,7 @@ import Login from './components/auth/Login';
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import Toaster from './components/ui/Toaster';
+import { AvisoConexion } from './components/ui/AvisoConexion';
 import { ThemeProvider } from './context/ThemeContext';
 import { DensityProvider } from './components/ui/TableDensity';
 import { PageTransition } from './components/ui/PageTransition';
@@ -317,6 +318,7 @@ function AppContent() {
       </main>
 
       <Toaster />
+      <AvisoConexion />
 
       {/* Modal de ayuda de atajos — ? o ⌘/ */}
       <ShortcutsHelpModal open={showShortcutHelp} onClose={() => setShowShortcutHelp(false)} />

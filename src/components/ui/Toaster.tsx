@@ -9,9 +9,12 @@ export default function Toaster() {
   useEffect(() => {
     const mostrarError = (event: Event) => {
       const { operacion, mensaje } = (event as CustomEvent<SyncErrorDetail>).detail;
-      const texto = `No se guardó: ${operacion}. ${mensaje}`;
+      const esCarga = operacion.startsWith('cargar ');
+      const texto = esCarga
+        ? `No se pudo cargar: ${operacion.slice('cargar '.length)}. ${mensaje}`
+        : `No se guardó: ${operacion}. ${mensaje}`;
       addToast({ type: 'error', message: texto, duration: 12000 });
-      addNotificacion({ tipo: 'error', titulo: 'Error de guardado', mensaje: texto, link: '/control-integridad', modulo: 'Sincronización' });
+      addNotificacion({ tipo: 'error', titulo: esCarga ? 'Error de carga' : 'Error de guardado', mensaje: texto, link: '/control-integridad', modulo: 'Sincronización' });
     };
     window.addEventListener('scc:sync-error', mostrarError);
     return () => window.removeEventListener('scc:sync-error', mostrarError);

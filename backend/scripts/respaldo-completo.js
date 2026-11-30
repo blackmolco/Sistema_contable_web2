@@ -12,8 +12,10 @@ const path = require('path');
 const { PrismaClient } = require('@prisma/client');
 const { respaldarTodo } = require('../services/respaldoDiario');
 
+// Aguanta cortes de internet: hasta 10 intentos separados por 2 minutos.
+const REINTENTOS = { intentos: 10, pausaMs: 2 * 60 * 1000 };
 // Si algo queda colgado, se corta y cuenta como fallo.
-const LIMITE_MS = 20 * 60 * 1000;
+const LIMITE_MS = 45 * 60 * 1000;
 
 const prisma = new PrismaClient();
 
@@ -24,13 +26,13 @@ async function main() {
     const posicional = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--conservar');
     const carpeta = path.resolve(posicional || path.join(__dirname, '..', 'backups', 'completo'));
 
-    const { destino, borradas } = await respaldarTodo({ prisma, carpeta, conservar });
+    const { destino, borradas } = await respaldarTodo({ prisma, carpeta, conservar, ...REINTENTOS });
     if (borradas.vacias.length) console.log(`Se quitaron ${borradas.vacias.length} carpetas vacias de intentos fallidos.`);
     console.log(`\nRespaldos en ${destino}. Se conservan los ultimos ${conservar} completos.`);
 }
 
 setTimeout(() => {
-    console.error('ERROR El respaldo tardo mas de 20 minutos y se detuvo');
+    console.error('ERROR El respaldo tardo mas de 45 minutos y se detuvo');
     process.exit(1);
 }, LIMITE_MS).unref();
 

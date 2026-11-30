@@ -3,6 +3,7 @@
 // una sola vez y notifica "sesión expirada" a los callbacks registrados.
 import * as ApiAuthService from './apiAuth';
 import { handleApiResponse } from './errorHandler';
+import { pedirConReintentos } from './conexion';
 
 export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
@@ -31,7 +32,7 @@ async function rawFetch(path: string, options: RequestInit, token: string | null
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(`${API_BASE}${path}`, { ...options, headers });
+  return pedirConReintentos(() => fetch(`${API_BASE}${path}`, { ...options, headers }), options.method);
 }
 
 /**
