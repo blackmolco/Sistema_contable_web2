@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { BookOpen, Search, RefreshCw, Printer, Calendar } from 'lucide-react';
+import { BookOpen, Search, RefreshCw, Printer, Calendar, FileSpreadsheet } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { Button, Input } from '../components/ui/FormElements';
 import { useApp } from '../context/AppContext';
@@ -8,18 +8,14 @@ import { generarPDFMayorContable } from '../services/reportesPdf';
 import { useAsientosInforme } from '../hooks/useAsientosInforme';
 import { AvisoPendientes } from '../components/AvisoPendientes';
 import { pendientesEntre } from '../utils/informes';
-
-interface MovimientoMayor {
-  fecha: string;
-  numeroAsiento: number;
-  glosa: string;
-  debe: number;
-  haber: number;
-  saldo: number;
-}
+import { cuentasConMovimientos, mayorDeCuenta } from '../utils/mayor';
+import { descargarExcel } from '../utils/excel';
+import { hojaMayor } from '../utils/librosExcel';
+import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 
 export default function MayorContable() {
   const { state, showToast } = useApp();
+  const encabezado = useEncabezadoLibro();
   const [cuentaBusqueda, setCuentaBusqueda] = useState('');
   // Por defecto acota al año en curso — sin esto, la lista mezclaba
   // movimientos de todos los años con un saldo corrido único.
@@ -35,17 +31,7 @@ export default function MayorContable() {
   const pendientes = pendientesEntre(state.asientos, '', fechaHasta);
 
   // 1. Extraer todas las cuentas únicas que tienen movimientos
-  const cuentasUnicas = useMemo(() => {
-    const map = new Map<string, { codigo: string; nombre: string }>();
-    asientosVigentes.forEach((a) => {
-      a.detalles.forEach((d) => {
-        if (!map.has(d.cuentaCodigo)) {
-          map.set(d.cuentaCodigo, { codigo: d.cuentaCodigo, nombre: d.cuentaNombre });
-        }
-      });
-    });
-    return Array.from(map.values()).sort((a, b) => a.codigo.localeCompare(b.codigo));
-  }, [asientosVigentes]);
+  const cuentasUnicas = useMemo(() => cuentasConMovimientos(asientosVigentes), [asientosVigentes]);
 
   // 2. Filtrar por buscador
   const cuentasFiltradas = cuentasUnicas.filter(
@@ -68,57 +54,20 @@ export default function MayorContable() {
     [state.cuentas, cuentaSeleccionada]
   );
 
-  // Saldo anterior: arrastre de todo lo anterior a fechaDesde. Igual que en
-  // Balance 8 Columnas, Ingreso y Gasto quedan afuera — son cuentas de
-  // resultado, se cierran a cero en cada ejercicio y no arrastran saldo.
-  const saldoAnterior = useMemo(() => {
-    if (!cuentaSeleccionada || !fechaDesde) return 0;
-    if (tipoCuentaSeleccionada === 'ingreso' || tipoCuentaSeleccionada === 'gasto') return 0;
-    let saldo = 0;
-    asientosVigentes
-      .filter((a) => new Date(a.fecha) < new Date(fechaDesde))
-      .forEach((asiento) => {
-        asiento.detalles
-          .filter((d) => d.cuentaCodigo === cuentaSeleccionada)
-          .forEach((linea) => { saldo += linea.debe - linea.haber; });
-      });
-    return saldo;
-  }, [asientosVigentes, cuentaSeleccionada, fechaDesde, tipoCuentaSeleccionada]);
+  // 3. Saldo anterior y movimientos de la cuenta elegida (mismo cálculo que el Excel)
+  const { saldoAnterior, movimientos: movimientosMayor } = useMemo(
+    () => mayorDeCuenta(asientosVigentes, state.cuentas, cuentaSeleccionada, fechaDesde, fechaHasta),
+    [asientosVigentes, state.cuentas, cuentaSeleccionada, fechaDesde, fechaHasta],
+  );
 
-  // 3. Generar movimientos para la cuenta seleccionada
-  const movimientosMayor = useMemo(() => {
-    if (!cuentaSeleccionada) return [];
-
-    const movimientos: MovimientoMayor[] = [];
-    let saldoAcumulado = saldoAnterior;
-
-    const asientosFiltrados = asientosVigentes
-      .filter((a) => {
-        if (fechaDesde && new Date(a.fecha) < new Date(fechaDesde)) return false;
-        if (fechaHasta && new Date(a.fecha) > new Date(fechaHasta)) return false;
-        return true;
-      })
-      .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
-
-    asientosFiltrados.forEach((asiento) => {
-      const lineasCuenta = asiento.detalles.filter(
-        (d) => d.cuentaCodigo === cuentaSeleccionada
-      );
-      lineasCuenta.forEach((linea) => {
-        saldoAcumulado += linea.debe - linea.haber;
-        movimientos.push({
-          fecha: asiento.fecha,
-          numeroAsiento: asiento.numero,
-          glosa: asiento.glosa,
-          debe: linea.debe,
-          haber: linea.haber,
-          saldo: saldoAcumulado,
-        });
-      });
-    });
-
-    return movimientos;
-  }, [asientosVigentes, cuentaSeleccionada, fechaDesde, fechaHasta, saldoAnterior]);
+  const descargarMayor = (soloCodigo?: string) => {
+    const borrador = incluirPendientes && pendientes > 0;
+    const periodo = fechaDesde || fechaHasta ? `Desde ${fechaDesde || 'el inicio'} hasta ${fechaHasta || 'hoy'}` : 'Todos los movimientos';
+    descargarExcel(
+      `Libro_Mayor_${soloCodigo ?? 'completo'}_${fechaHasta || 'todo'}${borrador ? '_BORRADOR' : ''}`,
+      [hojaMayor(asientosVigentes, state.cuentas, fechaDesde, fechaHasta, encabezado('LIBRO MAYOR', periodo, borrador), soloCodigo)],
+    );
+  };
 
   const handlePrint = () => {
     if (!cuentaSeleccionada) {
@@ -167,7 +116,7 @@ export default function MayorContable() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center bg-gray-100 p-0.5 rounded-lg border border-gray-200">
             <button
               type="button"
@@ -188,6 +137,12 @@ export default function MayorContable() {
               Cuenta T
             </button>
           </div>
+          <Button icon={<FileSpreadsheet size={16} />} onClick={() => descargarMayor()} disabled={!cuentasUnicas.length}>
+            Excel completo
+          </Button>
+          <Button variant="secondary" icon={<FileSpreadsheet size={16} />} onClick={() => descargarMayor(cuentaSeleccionada)} disabled={!cuentaSeleccionada}>
+            Excel de la cuenta
+          </Button>
           <Button variant="secondary" icon={<Printer size={16} />} onClick={handlePrint}>
             Imprimir Mayor
           </Button>

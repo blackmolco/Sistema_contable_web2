@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle, Download, FileSpreadsheet } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
+import { descargarExcel } from '../utils/excel';
+import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 import { Card } from '../components/ui/Cards';
 import { Button, Select } from '../components/ui/FormElements';
 import { useApp } from '../context/AppContext';
@@ -37,6 +38,7 @@ export default function BalanceOchoColumnas() {
   const fechaInicio = `${anioCorte}-01-01`;
   const ultimoMes = tipoCorte === 'anual' ? 12 : Number(mesCorte);
   const fechaFin = `${anioCorte}-${String(ultimoMes).padStart(2, '0')}-${new Date(Number(anioCorte), ultimoMes, 0).getDate()}`;
+  const encabezado = useEncabezadoLibro();
   const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
   const filas = useMemo<FilaBalance8[]>(() => {
@@ -158,11 +160,13 @@ export default function BalanceOchoColumnas() {
   };
 
   const exportarExcel = () => {
-    const datos: Record<string, string | number>[] = filas.map(f => ({ Codigo: f.codigo, Cuenta: f.nombre, 'Sumas Debe': f.sumasDebe, 'Sumas Haber': f.sumasHaber, 'Saldo Deudor': f.saldoDeudor, 'Saldo Acreedor': f.saldoAcreedor, 'Inventario Activo': f.inventarioActivo, 'Inventario Pasivo': f.inventarioPasivo, 'Resultado Perdida': f.resultadoPerdida, 'Resultado Ganancia': f.resultadoGanancia }));
-    datos.push({ Codigo: '', Cuenta: 'TOTALES', 'Sumas Debe': totales.sumasDebe, 'Sumas Haber': totales.sumasHaber, 'Saldo Deudor': totales.saldoDeudor, 'Saldo Acreedor': totales.saldoAcreedor, 'Inventario Activo': totales.inventarioActivo, 'Inventario Pasivo': totales.inventarioPasivo, 'Resultado Perdida': totales.resultadoPerdida, 'Resultado Ganancia': totales.resultadoGanancia });
-    const hoja = XLSX.utils.json_to_sheet(datos); hoja['!cols'] = [{ wch: 18 }, { wch: 42 }, ...Array(8).fill({ wch: 16 })];
-    const libro = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(libro, hoja, 'Balance 8 Columnas');
-    XLSX.writeFile(libro, `Balance_8_Columnas_${fechaFin}${sufijo}.xlsx`);
+    const columnas = ['Sumas Debe', 'Sumas Haber', 'Saldo Deudor', 'Saldo Acreedor', 'Inventario Activo', 'Inventario Pasivo', 'Resultado Perdida', 'Resultado Ganancia'];
+    descargarExcel(`Balance_8_Columnas_${fechaFin}${sufijo}`, [{
+      nombre: 'Balance 8 Columnas',
+      encabezado: encabezado('BALANCE DE 8 COLUMNAS', `Del ${formatDate(fechaInicio)} al ${formatDate(fechaFin)}`, esBorrador),
+      columnas: [{ titulo: 'Código', ancho: 18 }, { titulo: 'Cuenta', ancho: 42 }, ...columnas.map(titulo => ({ titulo, ancho: 18, monto: true }))],
+      filas: [...filas.map(f => [f.codigo, f.nombre, ...valores(f)]), [null, 'TOTALES', ...valoresTotales]],
+    }]);
   };
 
   return <div className="space-y-6">

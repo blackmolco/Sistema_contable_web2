@@ -42,7 +42,7 @@ export default function AuditLog() {
   const pedir = useCallback((numero: number, limite: number) => {
     const consulta = new URLSearchParams({ page: String(numero), limit: String(limite) });
     Object.entries(filtros).forEach(([k, v]) => { if (v) consulta.set(k, v); });
-    return apiFetch<Respuesta>(`/api/auditoria?${consulta}`);
+    return apiFetch<Respuesta>(`/api/audit-logs?${consulta}`);
   }, [filtros]);
 
   const cargar = useCallback(() => {

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Download,
+  FileSpreadsheet,
   FileText,
   TrendingUp,
   TrendingDown,
@@ -15,6 +16,9 @@ import { Button, Select } from '../components/ui/FormElements';
 import { formatCurrency, formatDate, formatRUT, getNombreMes, getPeriodoActual } from '../utils/calculos';
 import { MESES, TIPOS_DOCUMENTO_SII } from '../data/normativa';
 import { anioMesDe } from '../utils/periodo';
+import { descargarExcel } from '../utils/excel';
+import { hojaDocumentos } from '../utils/librosExcel';
+import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 
 interface LibroVentasProps {
   tipo: 'ventas' | 'compras';
@@ -22,6 +26,7 @@ interface LibroVentasProps {
 
 export default function LibroVentas({ tipo }: LibroVentasProps) {
   const { state } = useApp();
+  const encabezado = useEncabezadoLibro();
   const navigate = useNavigate();
 
   // ── Estados de período: mes y año SEPARADOS para que funcionen independientemente ──
@@ -140,6 +145,18 @@ export default function LibroVentas({ tipo }: LibroVentasProps) {
 
   const nombreMes = getNombreMes(selectedMes);
 
+  const descargarLibro = () => {
+    const titulo = `Libro de ${tipo === 'ventas' ? 'Ventas' : 'Compras'}`;
+    descargarExcel(
+      `${titulo}_${selectedAnio}-${String(selectedMes).padStart(2, '0')}`,
+      [hojaDocumentos(
+        titulo,
+        registros.map((r) => ({ ...r, tipoDocumento: TIPOS_DOCUMENTO_SII.find((t) => t.codigo === r.tipoDocumento)?.nombre ?? r.tipoDocumento })),
+        encabezado(titulo.toUpperCase(), `${nombreMes} ${selectedAnio}`),
+      )],
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -154,6 +171,9 @@ export default function LibroVentas({ tipo }: LibroVentasProps) {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Button icon={<FileSpreadsheet size={15} />} onClick={descargarLibro} disabled={registros.length === 0}>
+            Descargar Excel
+          </Button>
           <button
             onClick={exportarCSV}
             disabled={registros.length === 0}

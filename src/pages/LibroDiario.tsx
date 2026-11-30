@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Book, Search, Calendar, Printer } from 'lucide-react';
+import { Book, Search, Calendar, Printer, FileSpreadsheet } from 'lucide-react';
 import { Card } from '../components/ui/Cards';
 import { Badge } from '../components/ui/Cards';
 import { Button, Input, Select } from '../components/ui/FormElements';
@@ -10,6 +10,9 @@ import { useAsientosInforme } from '../hooks/useAsientosInforme';
 import { AvisoPendientes } from '../components/AvisoPendientes';
 import { pendientesEntre } from '../utils/informes';
 import { generarPDFAsientos } from '../services/reportesPdf';
+import { descargarExcel } from '../utils/excel';
+import { hojaDiario } from '../utils/librosExcel';
+import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 
 const MESES_OPTIONS = [
   { value: '0', label: 'Todos los meses' },
@@ -41,6 +44,7 @@ const TIPO_LABEL: Record<string, string> = {
 
 export default function LibroDiario() {
   const { state } = useApp();
+  const encabezado = useEncabezadoLibro();
   const { asientos, incluirPendientes, setIncluirPendientes } = useAsientosInforme();
   const [searchTerm, setSearchTerm] = useState('');
   const [mesFiltro, setMesFiltro] = useState('0');
@@ -81,6 +85,15 @@ export default function LibroDiario() {
   const totalHaberPeriodo = asientosOrdenados.reduce((sum, a) => sum + a.totalHaber, 0);
 
   const mesLabel = MESES_OPTIONS.find(m => m.value === mesFiltro)?.label ?? 'Todos los meses';
+
+  const descargarDiario = () => {
+    const periodo = mesFiltroNum ? `${mesLabel} ${anioFiltro}` : `Año ${anioFiltro}`;
+    const filtro = searchTerm ? ` · Búsqueda: ${searchTerm}` : '';
+    descargarExcel(
+      `Libro_Diario_${anioFiltro}${mesFiltroNum ? `-${mesTexto}` : ''}${esBorrador ? '_BORRADOR' : ''}`,
+      [hojaDiario(asientosOrdenados, encabezado('LIBRO DIARIO', periodo + filtro, esBorrador))],
+    );
+  };
 
   const handlePrint = () => {
     if (asientosOrdenados.length === 0) return;
@@ -123,15 +136,20 @@ export default function LibroDiario() {
             </p>
           </div>
         </div>
-        <Button
-          variant="secondary"
-          icon={<Printer size={16} />}
-          onClick={handlePrint}
-          disabled={asientosOrdenados.length === 0}
-          title={asientosOrdenados.length === 0 ? 'No hay asientos en el período' : undefined}
-        >
-          Imprimir Folio
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<FileSpreadsheet size={16} />} onClick={descargarDiario} disabled={asientosOrdenados.length === 0}>
+            Descargar Excel
+          </Button>
+          <Button
+            variant="secondary"
+            icon={<Printer size={16} />}
+            onClick={handlePrint}
+            disabled={asientosOrdenados.length === 0}
+            title={asientosOrdenados.length === 0 ? 'No hay asientos en el período' : undefined}
+          >
+            Imprimir Folio
+          </Button>
+        </div>
       </div>
 
       {/* Filtros */}

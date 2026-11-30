@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Download, AlertCircle } from 'lucide-react';
+import {
+  Download,
+  AlertCircle,
+  FileSpreadsheet,
+} from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -15,6 +19,9 @@ import { Card } from '../components/ui/Cards';
 import { Button, Input } from '../components/ui/FormElements';
 import { formatCurrency } from '../utils/calculos';
 import { generarPDFEstadoFinanciero } from '../services/reportesPdf';
+import { descargarExcel } from '../utils/excel';
+import { hojaEstado } from '../utils/librosExcel';
+import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 import { CHART_PALETTE } from '../utils/chartPalette';
 import { useCuentasSistema } from '../hooks/useCuentasSistema';
 import { useAsientosInforme } from '../hooks/useAsientosInforme';
@@ -51,6 +58,7 @@ interface FilaCuenta {
 
 export default function EstadosFinancieros() {
   const { state } = useApp();
+  const encabezado = useEncabezadoLibro();
   const { codigos: { utilidadesAcumuladas: CODIGO_UTILIDADES_ACUMULADAS } } = useCuentasSistema();
   const [fechaCorte, setFechaCorte] = useState(new Date().toISOString().slice(0, 10));
   const inicioEjercicio = `${fechaCorte.slice(0, 4)}-01-01`;
@@ -195,6 +203,29 @@ export default function EstadosFinancieros() {
 
   const hasDatos = filas.length > 0;
 
+  const descargarEstados = () => {
+    const borrador = sufijo !== '';
+    descargarExcel(`Estados_Financieros_${fechaCorte}${borrador ? '_BORRADOR' : ''}`, [
+      hojaEstado('Balance General', [
+        { titulo: 'Activo Corriente', cuentas: activosCorrientes },
+        { titulo: 'Activo No Corriente', cuentas: activosNoCorrientes },
+        { titulo: 'Pasivo Corriente', cuentas: pasivosCorrientes },
+        { titulo: 'Pasivo No Corriente', cuentas: pasivosNoCorrientes },
+        { titulo: 'Patrimonio', cuentas: cuentasPatrimonio },
+      ], [
+        ['TOTAL ACTIVOS', totalActivos],
+        ['TOTAL PASIVOS', totalPasivos],
+        ['Resultado del Ejercicio', resultadoEjercicio],
+        ['TOTAL PASIVOS + PATRIMONIO', totalPasivosPatrimonio],
+      ], encabezado('BALANCE GENERAL', `Al ${fechaCorte}`, borrador)),
+      hojaEstado('Estado de Resultados', [
+        { titulo: 'Ingresos', cuentas: cuentasIngresos },
+        { titulo: 'Gastos', cuentas: cuentasGastos },
+      ], [['RESULTADO DEL EJERCICIO', resultadoEjercicio]],
+      encabezado('ESTADO DE RESULTADOS', `Desde ${inicioEjercicio} hasta ${fechaCorte}`, borrador)),
+    ]);
+  };
+
   // ── Sin datos ────────────────────────────────────────────────────────────────
   if (!hasDatos) {
     return (
@@ -236,6 +267,9 @@ export default function EstadosFinancieros() {
               </span>
             </div>
           )}
+          <Button icon={<FileSpreadsheet size={16} />} onClick={descargarEstados}>
+            Descargar Excel
+          </Button>
           <Button
             variant="secondary"
             icon={<Download size={16} />}
