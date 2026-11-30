@@ -20,11 +20,13 @@ import type { TramoImpuesto, ResultadoSueldoLiquido } from '../types';
  * Formatea un número como moneda chilena (CLP)
  */
 export const formatCurrency = (valor: number, incluirSimbolo = true): string => {
-  const formateado = Math.round(valor).toLocaleString('es-CL', {
+  const redondeado = Math.round(valor);
+  const formateado = Math.abs(redondeado).toLocaleString('es-CL', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   });
-  return incluirSimbolo ? `${MONEDA.simbolo}${formateado}` : formateado;
+  // El signo va antes del peso: -$1.000, no $-1.000.
+  return `${redondeado < 0 ? '-' : ''}${incluirSimbolo ? MONEDA.simbolo : ''}${formateado}`;
 };
 
 /**

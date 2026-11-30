@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle, Download, FileSpreadsheet } from 'lucide-reac
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { descargarExcel } from '../utils/excel';
+import { columnasBalance } from '../utils/balance8';
 import { useEncabezadoLibro } from '../hooks/useEncabezadoLibro';
 import { Card } from '../components/ui/Cards';
 import { Button, Select } from '../components/ui/FormElements';
@@ -74,17 +75,7 @@ export default function BalanceOchoColumnas() {
       const aperturaNeta = m.anteriorDebe - m.anteriorHaber;
       const sumasDebe = Math.max(aperturaNeta, 0) + m.periodoDebe;
       const sumasHaber = Math.max(-aperturaNeta, 0) + m.periodoHaber;
-      const saldoNeto = sumasDebe - sumasHaber;
-      const saldoDeudor = Math.max(saldoNeto, 0);
-      const saldoAcreedor = Math.max(-saldoNeto, 0);
-      const esResultado = m.tipo === 'ingreso' || m.tipo === 'gasto';
-      return {
-        codigo, nombre: m.nombre, tipo: m.tipo, sumasDebe, sumasHaber, saldoDeudor, saldoAcreedor,
-        inventarioActivo: !esResultado && m.tipo === 'activo' ? saldoDeudor - saldoAcreedor : 0,
-        inventarioPasivo: !esResultado && m.tipo !== 'activo' ? saldoAcreedor - saldoDeudor : 0,
-        resultadoPerdida: m.tipo === 'gasto' ? saldoDeudor - saldoAcreedor : 0,
-        resultadoGanancia: m.tipo === 'ingreso' ? saldoAcreedor - saldoDeudor : 0,
-      };
+      return { codigo, nombre: m.nombre, tipo: m.tipo, ...columnasBalance(m.tipo, sumasDebe, sumasHaber) };
     }).filter(f => f.sumasDebe || f.sumasHaber);
 
     const resultadoAnterior = resultadoAnteriorHaber - resultadoAnteriorDebe;
@@ -101,17 +92,9 @@ export default function BalanceOchoColumnas() {
         tipo: 'patrimonio', sumasDebe: 0, sumasHaber: 0, saldoDeudor: 0, saldoAcreedor: 0,
         inventarioActivo: 0, inventarioPasivo: 0, resultadoPerdida: 0, resultadoGanancia: 0,
       };
-      const sumasDebe = base.sumasDebe + agregarDebe;
-      const sumasHaber = base.sumasHaber + agregarHaber;
-      const saldoNeto = sumasDebe - sumasHaber;
       const actualizada: FilaBalance8 = {
         ...base,
-        sumasDebe,
-        sumasHaber,
-        saldoDeudor: Math.max(saldoNeto, 0),
-        saldoAcreedor: Math.max(-saldoNeto, 0),
-        inventarioActivo: 0,
-        inventarioPasivo: -saldoNeto,
+        ...columnasBalance('patrimonio', base.sumasDebe + agregarDebe, base.sumasHaber + agregarHaber),
       };
       if (indiceUtilidades >= 0) filasCalculadas[indiceUtilidades] = actualizada;
       else filasCalculadas.push(actualizada);
