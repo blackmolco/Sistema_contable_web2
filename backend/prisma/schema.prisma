@@ -546,6 +546,14 @@ model TesoreriaSaldo {
   actualizadoEn DateTime @updatedAt
 }
 
+// Regimen y PPM de cada empresa, para F22 y F29.
+model ConfigTributaria {
+  empresaId     String   @id
+  regimen       String?
+  tasaPpm       Float?
+  actualizadoEn DateTime @updatedAt
+}
+
 model InventarioProducto {
   id          String   @id @default(uuid())
   empresaId   String

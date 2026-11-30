@@ -7,6 +7,9 @@ import { Card, Badge } from '../components/ui/Cards';
 import { formatCurrency, generateId } from '../utils/calculos';
 import { useApp } from '../context/AppContext';
 import { useGuardarAsiento } from '../hooks/useGuardarAsiento';
+import { useConfigTributaria } from '../hooks/useConfigTributaria';
+import { ppmProPyme } from '../utils/tributario';
+import { SelectorRegimen } from '../components/SelectorRegimen';
 import { RETENCION_HONORARIOS } from '../data/normativa';
 import { DetalleAsiento } from '../types';
 import { useCuentasSistema } from '../hooks/useCuentasSistema';
@@ -152,9 +155,13 @@ export default function F29() {
 
   const conciliado = Math.abs(controlContable.diferenciaDebito) < 1 && Math.abs(controlContable.diferenciaCredito) < 1 && controlContable.sinAsiento === 0;
 
-  // PPM (1% por defecto)
-  const [tasaPpm, setTasaPpm] = useState(1);
-  const ppm = (ventasNeto * tasaPpm) / 100;
+  // PPM: la tasa guardada de la empresa. Sin ella no se supone ninguna.
+  const tributaria = useConfigTributaria();
+  const [ppmEscrita, setPpmEscrita] = useState<string | null>(null);
+  const textoPpm = ppmEscrita ?? (tributaria.config.tasaPpm === null ? '' : String(tributaria.config.tasaPpm));
+  const tasaPpm = textoPpm === '' ? null : Number(textoPpm);
+  const ppm = Math.round((ventasNeto * (tasaPpm ?? 0)) / 100);
+  const referenciaPpm = tributaria.config.regimen === 'propyme' ? ppmProPyme(`${anioAuto}-${String(mesAuto).padStart(2, '0')}`) : null;
 
   const creditoDisponible = comprasIva + controlContable.remanenteAnterior;
   const totalAPagar = (ventasIva - creditoDisponible) + honorariosRetencion + ppm;
@@ -676,16 +683,35 @@ export default function F29() {
                 PPM Neto Ventas (Tasa
                 <input
                   type="number"
-                  value={tasaPpm}
-                  onChange={(e) => setTasaPpm(Number(e.target.value))}
-                  className="w-16 px-1 border rounded no-print"
-                  step="0.1"
-                />%)
+                  aria-label="Tasa de PPM en porcentaje"
+                  value={textoPpm}
+                  onChange={(e) => setPpmEscrita(e.target.value)}
+                  className="w-20 px-1 border rounded no-print"
+                  min="0"
+                  step="0.001"
+                />
+                <span className="hidden print:inline">{textoPpm}</span>%)
               </div>
               <div className="col-span-4 text-sm text-gray-500 text-right font-data">Base: {formatCurrency(ventasNeto)}</div>
               <div className="col-span-2 text-right text-xs font-mono text-gray-400 border border-gray-300 px-1 rounded">Cód. 62</div>
               <div className="col-span-2 text-right font-data font-medium">{formatCurrency(ppm)}</div>
             </div>
+            <div className="no-print flex flex-wrap items-center gap-3 py-2 text-xs text-gray-600">
+              {tasaPpm === null && <span role="alert" className="font-semibold text-red-700">Falta la tasa de PPM: el total no la incluye.</span>}
+              {referenciaPpm && (
+                <span>
+                  Pro Pyme en este mes: {referenciaPpm.menor.toLocaleString('es-CL')}% (primer año o ingresos del año anterior hasta 50.000 UF)
+                  o {referenciaPpm.mayor.toLocaleString('es-CL')}% (sobre ese monto).
+                </span>
+              )}
+              {tasaPpm !== null && tasaPpm >= 0 && tasaPpm !== tributaria.config.tasaPpm && (
+                <button type="button" className="font-semibold text-primary underline" onClick={async () => { await tributaria.guardar({ tasaPpm }); setPpmEscrita(null); }}>
+                  Guardar {tasaPpm.toLocaleString('es-CL')}% para esta empresa
+                </button>
+              )}
+              {tributaria.error && <span className="text-red-700">{tributaria.error}</span>}
+            </div>
+            <SelectorRegimen {...tributaria} />
           </section>
 
           {/* Total a Pagar */}

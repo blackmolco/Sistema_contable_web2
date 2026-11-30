@@ -16,7 +16,11 @@ import {
   calcularHonorariosDesdeLiquido,
   calcularAsignacionFamiliar,
 } from '../utils/calculos';
-import { AFP_DATA, ISAPRES, ESCALA_IMPUESTO_UNICO, SUELDO_MINIMO, UIT_2024 } from '../data/normativa';
+import { AFP_DATA, ISAPRES, ASIGNACION_FAMILIAR, RETENCION_HONORARIOS } from '../data/normativa';
+import { impuestoUnico } from '../utils/impuestoUnico';
+import { porcentaje } from '../utils/tributario';
+import { useUtmVigente } from '../hooks/useUtmVigente';
+import { TablaImpuestoUnico } from '../components/TablaImpuestoUnico';
 
 type CalculadoraActiva = 'sueldo' | 'honorarios' | 'afp' | 'impuesto' | 'asignacion';
 
@@ -85,6 +89,7 @@ function CalculadoraSueldo() {
   const [tipoContrato, setTipoContrato] = useState<'indefinido' | 'plazo'>('indefinido');
   const [cargaCivil, setCargaCivil] = useState(0);
   const [resultado, setResultado] = useState<ReturnType<typeof calcularSueldoLiquido> | null>(null);
+  const { vigente } = useUtmVigente();
 
   const calcular = () => {
     const afp = AFP_DATA.find((a) => a.id === afpId);
@@ -97,6 +102,7 @@ function CalculadoraSueldo() {
       tipoContrato,
       cargaCivil,
       cargaMilitar: 0,
+      valorUtm: vigente?.valorUtm,
     });
     setResultado(res);
   };
@@ -185,10 +191,6 @@ function CalculadoraSueldo() {
                     <span className="text-red-600">- {formatCurrency(resultado.cotizaciones.afpAhorro)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>SIS (1.53%)</span>
-                    <span className="text-red-600">- {formatCurrency(resultado.cotizaciones.afpSis)}</span>
-                  </div>
-                  <div className="flex justify-between">
                     <span>Comisión AFP</span>
                     <span className="text-red-600">- {formatCurrency(resultado.cotizaciones.afpComision)}</span>
                   </div>
@@ -199,6 +201,10 @@ function CalculadoraSueldo() {
                   <div className="flex justify-between">
                     <span>AFC</span>
                     <span className="text-red-600">- {formatCurrency(resultado.cotizaciones.afc)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Impuesto Único</span>
+                    <span className="text-red-600">- {formatCurrency(resultado.impuestoUnico)}</span>
                   </div>
                   <div className="flex justify-between font-semibold border-t pt-2">
                     <span>Total Descuentos</span>
@@ -293,7 +299,7 @@ function CalculadoraHonorarios() {
                   <span>{formatCurrency(resultado.bruto)}</span>
                 </div>
                 <div className="flex justify-between text-red-600">
-                  <span>Retención 10%</span>
+                  <span>Retención {RETENCION_HONORARIOS.TASA_NORMA.toLocaleString('es-CL')}%</span>
                   <span>- {formatCurrency(resultado.retencion)}</span>
                 </div>
                 <div className="flex justify-between font-semibold border-t pt-2">
@@ -319,9 +325,8 @@ function CalculadoraAFP() {
 
   const afp = AFP_DATA.find((a) => a.id === afpId);
   const ahorro = sueldo * 0.1;
-  const sis = sueldo * 0.0153;
   const comision = sueldo * ((afp?.comisionFija || 1.27) / 100);
-  const total = ahorro + sis + comision;
+  const total = ahorro + comision;
 
   return (
     <Card title="Calculadora de Cotización AFP">
@@ -340,7 +345,7 @@ function CalculadoraAFP() {
             options={AFP_DATA.map((a) => ({ value: a.id, label: a.nombre }))}
           />
           <div className="p-4 bg-gray-50 rounded-lg text-sm">
-            <p className="text-gray-600">Comisión: {afp?.comisionFija}% fija + 0.77% variable</p>
+            <p className="text-gray-600">Comisión: {afp?.comisionFija}% del sueldo imponible. El seguro de invalidez (SIS) lo paga el empleador.</p>
           </div>
         </div>
 
@@ -350,10 +355,6 @@ function CalculadoraAFP() {
             <div className="flex justify-between items-center">
               <span className="text-gray-600">Ahorro Individual (10%)</span>
               <span className="font-medium">{formatCurrency(ahorro)}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-gray-600">SIS (1.53%)</span>
-              <span className="font-medium">{formatCurrency(sis)}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-600">Comisión AFP ({afp?.comisionFija}%)</span>
@@ -374,84 +375,45 @@ function CalculadoraAFP() {
 }
 
 function CalculadoraImpuesto() {
-  const [sueldo, setSueldo] = useState(1500000);
-  const [mostrarAnual, setMostrarAnual] = useState(true);
-
-  const sueldoAnual = sueldo * 12;
-  const tramoAcumulado = 0;
-  let impuestoTotal = 0;
-
-  for (const item of ESCALA_IMPUESTO_UNICO) {
-    if (sueldoAnual <= item.hasta) {
-      impuestoTotal = Math.max(0, (sueldoAnual * item.factor) - item.deduccion);
-      break;
-    }
-  }
-
-  const impuestoMensual = Math.round(impuestoTotal / 12);
+  const [base, setBase] = useState(1500000);
+  const [utmEscrita, setUtmEscrita] = useState('');
+  const { vigente } = useUtmVigente();
+  const utm = Number(utmEscrita) || vigente?.valorUtm || 0;
+  const resultado = utm ? impuestoUnico(base, utm) : null;
 
   return (
-    <Card title="Calculadora de Impuesto Único (Art. 52 LIR)">
+    <Card title="Calculadora de Impuesto Único de Segunda Categoría">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="space-y-4">
           <Input
-            label="Sueldo Imponible Mensual"
+            label="Renta imponible del mes, ya descontadas las cotizaciones"
             type="number"
-            value={sueldo}
-            onChange={(e) => setSueldo(Number(e.target.value))}
+            min={0}
+            value={base}
+            onChange={(e) => setBase(Number(e.target.value))}
           />
-          <div className="flex gap-4">
-            <button
-              onClick={() => setMostrarAnual(false)}
-              className={`flex-1 py-2 px-3 rounded-lg font-medium ${
-                !mostrarAnual ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              Ver Mensual
-            </button>
-            <button
-              onClick={() => setMostrarAnual(true)}
-              className={`flex-1 py-2 px-3 rounded-lg font-medium ${
-                mostrarAnual ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              Ver Anual
-            </button>
-          </div>
+          <Input
+            label={vigente && !utmEscrita ? `UTM (cargada de ${vigente.periodo})` : 'UTM del mes'}
+            type="number"
+            min={0}
+            value={utmEscrita || vigente?.valorUtm || ''}
+            onChange={(e) => setUtmEscrita(e.target.value)}
+          />
         </div>
 
-        <div className="bg-gray-50 p-6 rounded-xl space-y-4">
-          <div className="text-center">
-            <p className="text-sm text-gray-500 mb-1">
-              Impuesto {mostrarAnual ? 'Anual' : 'Mensual'}
-            </p>
-            <p className="text-3xl font-bold text-primary">
-              {formatCurrency(mostrarAnual ? impuestoTotal : impuestoMensual)}
-            </p>
-          </div>
-
-          <div className="text-sm space-y-1">
-            <p className="text-gray-600">
-              Renta anual imponible: {formatCurrency(sueldoAnual)}
-            </p>
-            <p className="text-gray-600">UIT 2024: {formatCurrency(UIT_2024)}</p>
-          </div>
-
-          <div className="pt-4">
-            <h4 className="text-sm font-semibold text-gray-700 mb-2">Escala del Impuesto</h4>
-            <div className="space-y-1 text-xs">
-              {ESCALA_IMPUESTO_UNICO.map((tramo) => (
-                <div key={tramo.tramo} className="flex justify-between py-1">
-                  <span>{tramo.nombre} ({tramo.factor * 100}%)</span>
-                  <span className="text-gray-500">
-                    {formatCurrency(tramo.desde)} - {formatCurrency(tramo.hasta === Infinity ? 99999999 : tramo.hasta)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+        <div className="bg-gray-50 p-6 rounded-xl space-y-3 text-center dark:bg-gray-800">
+          <p className="text-sm text-gray-500">Impuesto del mes</p>
+          <p className="text-3xl font-bold text-primary dark:text-blue-300">
+            {resultado ? formatCurrency(resultado.impuesto) : '—'}
+          </p>
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            {!resultado ? 'Ingresa la UTM del mes para calcular.'
+              : resultado.factor ? `Tramo de ${porcentaje(resultado.factor)}, con rebaja de ${formatCurrency(resultado.rebaja)}.`
+              : 'Está en el tramo exento.'}
+          </p>
         </div>
       </div>
+      {utm > 0 && <div className="mt-6"><TablaImpuestoUnico utm={utm} tramoActivo={resultado?.tramo} /></div>}
     </Card>
   );
 }
@@ -464,9 +426,10 @@ function CalculadoraAsignacion() {
   const asignacion = calcularAsignacionFamiliar(sueldo, cargaCivil, cargaMilitar);
 
   let tramo = '';
-  if (sueldo <= 493829) tramo = 'Tramo A';
-  else if (sueldo <= 712694) tramo = 'Tramo B';
-  else tramo = 'Tramo C';
+  if (sueldo <= ASIGNACION_FAMILIAR.TRAMO_A.limite) tramo = 'Tramo A';
+  else if (sueldo <= ASIGNACION_FAMILIAR.TRAMO_B.limite) tramo = 'Tramo B';
+  else if (sueldo <= ASIGNACION_FAMILIAR.TRAMO_C.limite) tramo = 'Tramo C';
+  else tramo = 'Sin derecho';
 
   return (
     <Card title="Calculadora de Asignación Familiar">
@@ -511,11 +474,7 @@ function CalculadoraAsignacion() {
             <div className="flex justify-between font-semibold border-t pt-2">
               <span>Monto por Carga</span>
               <span>
-                {sueldo <= 493829
-                  ? formatCurrency(21798)
-                  : sueldo <= 712694
-                  ? formatCurrency(13174)
-                  : formatCurrency(4310)}
+                {formatCurrency(calcularAsignacionFamiliar(sueldo, 1, 0))}
               </span>
             </div>
           </div>

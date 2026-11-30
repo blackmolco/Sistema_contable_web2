@@ -11,6 +11,7 @@ import {
   getHorasSemanalesPorPeriodo,
   getTopeGratificacionMensual,
 } from '../data/normativa';
+import { tablaEnPesos } from './impuestoUnico';
 import type { TramoImpuesto, ResultadoSueldoLiquido } from '../types';
 
 // ============ FORMATEO DE NÚMEROS ============
@@ -204,13 +205,17 @@ export const calcularCotizaciones = (
  * Basado en Art. 52 LIR
  */
 export const calcularImpuestoUnico = (
-  sueldoImponibleMensual: number
+  sueldoImponibleMensual: number,
+  utm?: number,
 ): { impuesto: number; tramo: TramoImpuesto | null } => {
   if (sueldoImponibleMensual <= 0) {
     return { impuesto: 0, tramo: null };
   }
 
-  for (const item of ESCALA_IMPUESTO_UNICO) {
+  const escala = utm
+    ? tablaEnPesos(utm).map((t) => ({ ...t, deduccion: t.rebaja, nombre: t.factor ? `${(t.factor * 100).toLocaleString('es-CL')}%` : 'Exento' }))
+    : ESCALA_IMPUESTO_UNICO;
+  for (const item of escala) {
     if (sueldoImponibleMensual <= item.hasta) {
       const factor = item.factor;
       const deduccion = item.deduccion;
@@ -301,6 +306,8 @@ export interface CalculoSueldoLiquidoParams {
    *   MIN((sueldoBase + bonificacion + HH.EE.) × 25%, topeGratificacion)
    */
   gratificacion?: number;
+  /** UTM del mes para el Impuesto Único. Sin ella se usa la de mayo 2026. */
+  valorUtm?: number;
   /** Anticipos entregados al trabajador en el período (descuento del líquido). */
   anticipos?: number;
   /**
@@ -333,6 +340,7 @@ export const calcularSueldoLiquido = (params: CalculoSueldoLiquidoParams): Resul
     periodo,
     anticipos = 0,
     cotizaAfp = true,
+    valorUtm,
   } = params;
 
   // ---- Horas semanales ordinarias (Ley 21.561) ----
@@ -389,7 +397,7 @@ export const calcularSueldoLiquido = (params: CalculoSueldoLiquidoParams): Resul
 
   // ---- Impuesto Único 2ª Categoría ----
   const { impuesto: impuestoUnico, tramo: detalleImpuesto } =
-    calcularImpuestoUnico(sueldoImponible);
+    calcularImpuestoUnico(sueldoImponible, valorUtm);
 
   // ---- Sueldo Líquido ----
   // Total Haberes - Cotizaciones - Impuesto Único - Anticipos + Asignación Familiar

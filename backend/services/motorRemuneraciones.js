@@ -71,8 +71,8 @@ function calcularImpuestoUnico(baseTributable, valorUtm) {
     else if (baseUtm <= 70.0) { factor = 0.135; rebajaUtm = 4.49; }
     else if (baseUtm <= 90.0) { factor = 0.23; rebajaUtm = 11.14; }
     else if (baseUtm <= 120.0) { factor = 0.304; rebajaUtm = 17.80; }
-    else if (baseUtm <= 150.0) { factor = 0.35; rebajaUtm = 23.32; }
-    else { factor = 0.40; rebajaUtm = 30.82; }
+    else if (baseUtm <= 310.0) { factor = 0.35; rebajaUtm = 23.32; }
+    else { factor = 0.40; rebajaUtm = 38.82; }
 
     const impuesto = (baseTributable * factor) - (rebajaUtm * valorUtm);
     return Math.max(0, Math.round(impuesto));

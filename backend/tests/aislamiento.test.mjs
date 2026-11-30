@@ -122,7 +122,7 @@ const CASOS_POR_ID = [
 
 const CASOS_LISTA_OTRA_EMPRESA = [
   '/api/cuentas', '/api/asientos', '/api/entidades', '/api/trabajadores', '/api/trabajadores/liquidaciones',
-  '/api/honorarios', '/api/inventario', '/api/tesoreria/saldo', '/api/documentos-tributarios', '/api/libro-ventas', '/api/libro-compras', '/api/tesoreria',
+  '/api/honorarios', '/api/inventario', '/api/tesoreria/saldo', '/api/config-tributaria', '/api/documentos-tributarios', '/api/libro-ventas', '/api/libro-compras', '/api/tesoreria',
   '/api/activos-fijos', '/api/periodos', '/api/importaciones-sii', '/api/documentos', '/api/busqueda?q=ab',
   '/api/periodos/checklist?anio=2026&mes=5', '/api/respaldo/empresa',
 ].map(u => [u + (u.includes('?') ? '&' : '?') + 'empresaId=' + EMPRESA_B]);
@@ -132,6 +132,7 @@ const CASOS_ESCRITURA_OTRA_EMPRESA = [
   ['post', '/api/entidades', { rut: '11.111.111-1', razonSocial: 'Hack', empresaId: EMPRESA_B }],
   ['post', '/api/entidades/bulk', { empresaId: EMPRESA_B, filas: [{ rut: '11.111.111-1', razonSocial: 'Hack' }] }],
   ['put', '/api/tesoreria/saldo', { empresaId: EMPRESA_B, saldoInicial: 1 }],
+  ['put', '/api/config-tributaria', { empresaId: EMPRESA_B, regimen: 'propyme' }],
   ['post', '/api/inventario', { codigo: 'X', nombre: 'Ajeno', categoria: 'Otros', empresaId: EMPRESA_B }],
   ['post', '/api/honorarios', { rut: '11.111.111-1', nombre: 'Prestador ajeno', periodo: '2026-05', montoBruto: 100, retencion: 10, montoLiquido: 90, empresaId: EMPRESA_B }],
   ['post', '/api/tesoreria', { fecha: '2026-05-10', tipo: 'entrada', categoria: 'x', descripcion: 'x', monto: 10, origen: 'otro', empresaId: EMPRESA_B }],

@@ -8,26 +8,6 @@ const UIT_HISTORICO = {
     2020: 53439,
 };
 
-const ESCALA_IMPUESTO_UNICO = {
-    2024: [
-        { tramo: 1, desde: 0, hasta: 13.5, tasa: 0, deduccion: 0 },
-        { tramo: 2, desde: 13.5, hasta: 27, tasa: 0.04, deduccion: 0.54 },
-        { tramo: 3, desde: 27, hasta: 54, tasa: 0.08, deduccion: 1.62 },
-        { tramo: 4, desde: 54, hasta: 81, tasa: 0.135, deduccion: 4.86 },
-        { tramo: 5, desde: 81, hasta: 108, tasa: 0.23, deduccion: 11.88 },
-        { tramo: 6, desde: 108, hasta: 144, tasa: 0.30, deduccion: 23.52 },
-        { tramo: 7, desde: 144, hasta: Infinity, tasa: 0.35, deduccion: 37.08 },
-    ],
-    2023: [
-        { tramo: 1, desde: 0, hasta: 13.5, tasa: 0, deduccion: 0 },
-        { tramo: 2, desde: 13.5, hasta: 27, tasa: 0.04, deduccion: 0.54 },
-        { tramo: 3, desde: 27, hasta: 54, tasa: 0.08, deduccion: 1.62 },
-        { tramo: 4, desde: 54, hasta: 81, tasa: 0.135, deduccion: 4.86 },
-        { tramo: 5, desde: 81, hasta: 108, tasa: 0.23, deduccion: 11.88 },
-        { tramo: 6, desde: 108, hasta: 144, tasa: 0.30, deduccion: 23.52 },
-        { tramo: 7, desde: 144, hasta: Infinity, tasa: 0.35, deduccion: 37.08 },
-    ],
-};
 
 const AFP_CONFIG = [
     { nombre: 'AFP Cuprum', comisionFija: 1.44, comisionVariable: 0, sis: 1.53 },
@@ -55,32 +35,7 @@ function getUit(ano = new Date().getFullYear()) {
     return parseInt(uit, 10);
 }
 
-function getEscalaImpuestoUnico(ano = new Date().getFullYear()) {
-    return ESCALA_IMPUESTO_UNICO[ano] || ESCALA_IMPUESTO_UNICO[2024];
-}
 
-function calcularImpuestoUnico(rentaImponibleMensual, ano = new Date().getFullYear()) {
-    const uit = getUit(ano);
-    const rentaAnual = rentaImponibleMensual * 12;
-    const rentaEnUit = rentaAnual / uit;
-    const escala = getEscalaImpuestoUnico(ano);
-
-    const tramo = escala.find(t => rentaEnUit > t.desde && rentaEnUit <= t.hasta);
-    if (!tramo || tramo.tasa === 0) {
-        return { impuesto: 0, tramo: 1, tasa: 0, deduccion: 0 };
-    }
-
-    const impuestoAnual = (rentaAnual * tramo.tasa) - (tramo.deduccion * uit);
-    const impuestoMensual = Math.max(0, Math.round(impuestoAnual / 12));
-
-    return {
-        impuesto: impuestoMensual,
-        tramo: tramo.tramo,
-        tasa: tramo.tasa,
-        deduccion: tramo.deduccion,
-        rentaEnUit: Math.round(rentaEnUit),
-    };
-}
 
 function getAfpConfig() {
     return AFP_CONFIG;
@@ -116,7 +71,6 @@ function getNormativaCompleta() {
         afcContrata: parseFloat(process.env.AFC_CONTRATA || '0.006'),
         afcPlazoFijo: parseFloat(process.env.AFC_PLAZO_FIJO || '0.024'),
         asignacionFamiliar: ASIGNACION_FAMILIAR,
-        escalaImpuestoUnico: getEscalaImpuestoUnico(),
     };
 }
 
@@ -166,8 +120,6 @@ async function actualizarDesdeSII(prisma) {
 
 module.exports = {
     getUit,
-    getEscalaImpuestoUnico,
-    calcularImpuestoUnico,
     getAfpConfig,
     getAfp,
     getAsignacionFamiliar,

@@ -154,6 +154,7 @@ app.use('/api/tablas-sii',             require('./routes/tablasSii'));
 app.use('/api/usuarios',               require('./routes/usuarios'));
 app.use('/api/indices-previsionales',  require('./routes/indicesPrevisionales'));
 app.use('/api/inventario',              require('./routes/inventario'));
+app.use('/api/config-tributaria',       require('./routes/configTributaria'));
 
 // ============ HEALTH CHECK ENRIQUECIDO ============
 app.get('/api/health', async (req, res) => {

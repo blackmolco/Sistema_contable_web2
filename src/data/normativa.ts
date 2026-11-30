@@ -1,3 +1,4 @@
+import { tablaEnPesos } from '../utils/impuestoUnico';
 import type { Cuenta } from '../types';
 
 // Constantes normativas chilenas para el sistema contable
@@ -146,18 +147,13 @@ export const ASIGNACION_FAMILIAR = {
   MONTO_UNICO_C: 4267,
 };
 
-// ============ ESCALA IMPUESTO ÚNICO DE 2DA CATEGORÍA 2024 ============
-// Según Art. 52 LIR - Renta percibida
-export const ESCALA_IMPUESTO_UNICO = [
-  { tramo: 1, desde: 0, hasta: 13.5 * UTM_2026_MAYO, factor: 0, deduccion: 0, nombre: 'Exento' },
-  { tramo: 2, desde: 13.5 * UTM_2026_MAYO, hasta: 30 * UTM_2026_MAYO, factor: 0.04, deduccion: 0.54 * UTM_2026_MAYO, nombre: '4%' },
-  { tramo: 3, desde: 30 * UTM_2026_MAYO, hasta: 50 * UTM_2026_MAYO, factor: 0.08, deduccion: 1.74 * UTM_2026_MAYO, nombre: '8%' },
-  { tramo: 4, desde: 50 * UTM_2026_MAYO, hasta: 70 * UTM_2026_MAYO, factor: 0.135, deduccion: 4.49 * UTM_2026_MAYO, nombre: '13,5%' },
-  { tramo: 5, desde: 70 * UTM_2026_MAYO, hasta: 90 * UTM_2026_MAYO, factor: 0.23, deduccion: 11.14 * UTM_2026_MAYO, nombre: '23%' },
-  { tramo: 6, desde: 90 * UTM_2026_MAYO, hasta: 120 * UTM_2026_MAYO, factor: 0.304, deduccion: 17.8 * UTM_2026_MAYO, nombre: '30,4%' },
-  { tramo: 7, desde: 120 * UTM_2026_MAYO, hasta: 310 * UTM_2026_MAYO, factor: 0.35, deduccion: 23.3 * UTM_2026_MAYO, nombre: '35%' },
-  { tramo: 8, desde: 310 * UTM_2026_MAYO, hasta: Infinity, factor: 0.40, deduccion: 38.8 * UTM_2026_MAYO, nombre: '40%' },
-];
+// ============ ESCALA IMPUESTO ÚNICO DE 2DA CATEGORÍA ============
+// Los tramos están en utils/impuestoUnico.ts. Esta copia en pesos usa la UTM de
+// mayo 2026 y solo sirve cuando no se indica la UTM del mes.
+export const ESCALA_IMPUESTO_UNICO = tablaEnPesos(UTM_2026_MAYO).map(({ tramo, desde, hasta, factor, rebaja }) => ({
+  tramo, desde, hasta, factor, deduccion: rebaja,
+  nombre: factor ? `${(factor * 100).toLocaleString('es-CL')}%` : 'Exento',
+}));
 
 // ============ IVA ============
 export const IVA = {

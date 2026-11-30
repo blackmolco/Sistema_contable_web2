@@ -11,12 +11,11 @@ import { RemuneracionesProvider, useRemuneraciones } from './RemuneracionesConte
 import { FacturacionProvider, useFacturacion } from './FacturacionContext';
 import { ClientesProvider, useClientes } from './ClientesContext';
 import { EntidadesProvider, useEntidades } from './EntidadesContext';
-import { AuditProvider, useAudit } from './AuditContext';
 import { useAppStore, Empresa } from '../stores/appStore';
 import { storageKey } from '../utils/empresaStorage';
 
 // Re-exportar hooks especializados para acceso directo
-export { useContabilidad, useRemuneraciones, useFacturacion, useClientes, useEntidades, useAudit };
+export { useContabilidad, useRemuneraciones, useFacturacion, useClientes, useEntidades };
 
 const STORAGE_KEY = storageKey('scc_app');
 const LEGACY_KEY = 'sistemaContableChile';
@@ -212,21 +211,19 @@ function migrateLegacyStorage() {
 export function AppProvider({ children }: { children: ReactNode }) {
   migrateLegacyStorage();
   return (
-    <AuditProvider>
-      <ContabilidadProvider>
-        <RemuneracionesProvider>
-          <FacturacionProvider>
-            <ClientesProvider>
-              <EntidadesProvider>
-                <UIProvider>
-                  {children}
-                </UIProvider>
-              </EntidadesProvider>
-            </ClientesProvider>
-          </FacturacionProvider>
-        </RemuneracionesProvider>
-      </ContabilidadProvider>
-    </AuditProvider>
+    <ContabilidadProvider>
+      <RemuneracionesProvider>
+        <FacturacionProvider>
+          <ClientesProvider>
+            <EntidadesProvider>
+              <UIProvider>
+                {children}
+              </UIProvider>
+            </EntidadesProvider>
+          </ClientesProvider>
+        </FacturacionProvider>
+      </RemuneracionesProvider>
+    </ContabilidadProvider>
   );
 }
 

@@ -39,7 +39,6 @@ import { CalculadoraHonorarios } from '../components/ui/CalculadoraHonorarios';
 import { useApp } from '../context/AppContext';
 import { formatCurrency, generateId, getNombreMes } from '../utils/calculos';
 import { useTesoreriaStore } from '../stores';
-import { SIIService } from '../services/sii';
 import { useIndicadores } from '../hooks/useIndicadores';
 import { WidgetTareas, type Tarea } from '../components/dashboard/WidgetTareas';
 import { WidgetCalendario } from '../components/dashboard/WidgetCalendario';
@@ -859,61 +858,6 @@ export default function Dashboard() {
         </div>
       </Card>
 
-      {/* Integración SII Demo */}
-      <Card title="Herramientas SII">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">
-            <div className="flex items-center gap-2 mb-3">
-              <Calendar size={18} className="text-primary dark:text-blue-400" />
-              <span className="font-medium text-gray-900 dark:text-gray-100">Tablas Tributarias</span>
-            </div>
-            <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">Descarga las últimas tablas del SII directamente</p>
-            <button
-              onClick={() => {
-                const tablas = SIIService.descargarTablas();
-                showToast('success', 'Tablas descargadas', `UF ${tablas.uf.valor}, UTM ${tablas.utm}, UTA ${tablas.uta}`);
-              }}
-              className="w-full px-3 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/90 transition-colors"
-            >
-              Descargar Tablas
-            </button>
-          </div>
-
-          <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">
-            <div className="flex items-center gap-2 mb-3">
-              <Activity size={18} className="text-primary dark:text-blue-400" />
-              <span className="font-medium text-gray-900 dark:text-gray-100">Validar RUT</span>
-            </div>
-            <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">Verifica si un RUT es válido según algoritmo SII</p>
-            <button
-              onClick={() => {
-                const result = SIIService.validarRUT('76.543.210-1');
-                showToast('info', 'Validación RUT', `RUT 76.543.210-1 — Válido: ${result.valido ? 'Sí' : 'No'}, DV: ${result.digitoVerificador}`);
-              }}
-              className="w-full px-3 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/90 transition-colors"
-            >
-              Probar Validación
-            </button>
-          </div>
-
-          <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800">
-            <div className="flex items-center gap-2 mb-3">
-              <DollarSign size={18} className="text-primary dark:text-blue-400" />
-              <span className="font-medium text-gray-900 dark:text-gray-100">Calcular PPM</span>
-            </div>
-            <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">Pro rata PPM afecto según renta imponible</p>
-            <button
-              onClick={() => {
-                const ppm = SIIService.calcularPPM(1500000);
-                showToast('info', 'Cálculo PPM', `Renta $1.500.000 — PPM ${ppm.porcentaje}%: $${ppm.monto.toLocaleString('es-CL')}`);
-              }}
-              className="w-full px-3 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/90 transition-colors"
-            >
-              Calcular PPM
-            </button>
-          </div>
-        </div>
-      </Card>
     </div>
   );
 }

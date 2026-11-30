@@ -26,15 +26,4 @@ router.post('/actualizar', authenticateToken, requireRole('admin', 'administrado
     }
 });
 
-router.get('/calculo-impuesto', authenticateToken, async (req, res) => {
-    try {
-        const renta = parseFloat(req.query.renta);
-        if (isNaN(renta)) return res.status(400).json({ error: 'Parametro renta requerido' });
-        const resultado = normativa.calcularImpuestoUnico(renta);
-        res.json(resultado);
-    } catch (err) {
-        res.status(500).json({ error: 'Error calculando impuesto' });
-    }
-});
-
 module.exports = router;

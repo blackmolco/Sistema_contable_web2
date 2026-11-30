@@ -254,6 +254,9 @@ describe('Haberes no imponibles y otros conceptos', () => {
 describe('Impuesto unico de segunda categoria', () => {
   it('sueldos bajos no pagan (hasta 13,5 UTM)', () => {
     expect(calcularImpuestoUnico(900_000, 71_721)).toBe(0);
+    // Tabla del SII: 35% llega hasta 310 UTM y sobre eso es 40% con rebaja 38,82.
+    expect(calcularImpuestoUnico(200 * 71_721, 71_721)).toBe(Math.round(200 * 71_721 * 0.35 - 23.32 * 71_721));
+    expect(calcularImpuestoUnico(400 * 71_721, 71_721)).toBe(Math.round(400 * 71_721 * 0.40 - 38.82 * 71_721));
     expect(liquidar(trabajador({ sueldoBase: 600_000 })).descuentoImpuesto).toBe(0);
   });
   it('tramo 30-50 UTM: 8% menos 1,74 UTM', () => {

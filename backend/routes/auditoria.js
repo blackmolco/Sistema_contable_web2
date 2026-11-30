@@ -9,9 +9,10 @@ const router = Router();
 router.get('/', authenticateToken, requireRole('admin', 'administrador', 'supervisor'), async (req, res) => {
     try {
         const { page, limit, offset } = parsePagination(req);
-        const { entidad, usuarioId, desde, hasta } = req.query;
+        const { entidad, accion, usuarioId, desde, hasta } = req.query;
         const where = {};
         if (entidad) where.entidad = entidad;
+        if (accion) where.accion = accion;
         if (usuarioId) where.usuarioId = usuarioId;
         // El log no guarda empresaId (es polimorfico: entidad/entidadId
         // apuntan a filas de tablas distintas). Un supervisor no ve todas
@@ -24,7 +25,8 @@ router.get('/', authenticateToken, requireRole('admin', 'administrador', 'superv
         if (desde || hasta) {
             where.fecha = {};
             if (desde) where.fecha.gte = new Date(desde);
-            if (hasta) where.fecha.lte = new Date(hasta);
+            // Una fecha sin hora incluye todo ese dia.
+            if (hasta) where.fecha.lte = new Date(String(hasta).length === 10 ? `${hasta}T23:59:59.999Z` : hasta);
         }
         const [total, logs] = await Promise.all([
             prisma.auditLog.count({ where }),

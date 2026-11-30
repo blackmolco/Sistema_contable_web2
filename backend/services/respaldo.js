@@ -17,12 +17,12 @@ const ORDEN = [
     'Empresa', 'Cuenta', 'Entidad', 'Trabajador', 'ConfigCentralizacionRemuneraciones',
     'AsientoContable', 'DetalleAsiento', 'DocumentoTributario', 'LibroCompra', 'LibroVenta',
     'Honorario', 'ImportacionSII', 'ActivoFijo', 'TesoreriaMovimiento', 'PeriodoContable',
-    'LiquidacionSueldo', 'Documento', 'ArchivoVersion', 'TesoreriaSaldo', 'InventarioProducto',
+    'LiquidacionSueldo', 'Documento', 'ArchivoVersion', 'TesoreriaSaldo', 'InventarioProducto', 'ConfigTributaria',
 ];
 
 // Tablas agregadas despues: pueden faltar en un respaldo antiguo, o todavia no
 // existir en la base mientras no se despliega el servidor.
-const TABLAS_NUEVAS = new Set(['TesoreriaSaldo', 'InventarioProducto']);
+const TABLAS_NUEVAS = new Set(['TesoreriaSaldo', 'InventarioProducto', 'ConfigTributaria']);
 
 const minuscula = (m) => m.charAt(0).toLowerCase() + m.slice(1);
 const modeloDmmf = (nombre) => Prisma.dmmf.datamodel.models.find(m => m.name === nombre);

@@ -8,18 +8,13 @@ import { useAsientosInforme } from '../hooks/useAsientosInforme';
 import { AvisoPendientes } from '../components/AvisoPendientes';
 import { pendientesEntre } from '../utils/informes';
 import { resumenAnual } from '../utils/f22';
-
-// Tasa impuesto de primera categoría por año tributario
-const TASA_PRIMERA_CATEGORIA: Record<number, number> = {
-  2022: 0.25,
-  2023: 0.27,
-  2024: 0.27,
-  2025: 0.27,
-  2026: 0.27,
-};
+import { porcentaje, tasaPrimeraCategoria } from '../utils/tributario';
+import { useConfigTributaria } from '../hooks/useConfigTributaria';
+import { SelectorRegimen } from '../components/SelectorRegimen';
 
 const AÑO_ACTUAL = new Date().getFullYear();
-const AÑOS_OPCIONES = [AÑO_ACTUAL, AÑO_ACTUAL - 1, AÑO_ACTUAL - 2].map(y => ({
+// El primero estima la renta del año en curso, que se declara el año siguiente.
+const AÑOS_OPCIONES = [AÑO_ACTUAL + 1, AÑO_ACTUAL, AÑO_ACTUAL - 1, AÑO_ACTUAL - 2].map(y => ({
   value: String(y),
   label: `AT ${y} (año comercial ${y - 1})`,
 }));
@@ -57,6 +52,7 @@ const emptyState = (año: number): F22State => ({
 
 export default function F22() {
   const { state, showToast } = useApp();
+  const tributaria = useConfigTributaria();
 
   const [añoSel, setAñoSel] = useState(AÑO_ACTUAL);
   const [manual, setManual] = useState<F22State>(emptyState(AÑO_ACTUAL));
@@ -80,12 +76,13 @@ export default function F22() {
 
   /* ─── Cálculo F22 ─────────────────────────────────────── */
   const calc = useMemo(() => {
-    const tasa = TASA_PRIMERA_CATEGORIA[añoSel] ?? 0.27;
+    // Sin régimen (o sin tasa confirmada para el año) no se supone ninguna.
+    const tasa = tributaria.config.regimen ? tasaPrimeraCategoria(tributaria.config.regimen, añoSel - 1) : null;
 
     const totalIngresos    = vals.ingresosExplotacion + vals.otrosIngresos;
     const totalGastos      = vals.costoVentas + vals.gastosAdm + vals.otrosGastos + vals.honorariosPagados;
     const baseImponible    = Math.max(0, totalIngresos - totalGastos + vals.correccionMonetaria);
-    const impuesto         = Math.round(baseImponible * tasa);
+    const impuesto         = Math.round(baseImponible * (tasa ?? 0));
     const impuestoNeto     = Math.max(0, impuesto - vals.creditoActivo);
     const resultado        = impuestoNeto - vals.ppmAcumulado;
 
@@ -98,11 +95,11 @@ export default function F22() {
       impuestoNeto,
       resultado,
     };
-  }, [vals, añoSel]);
+  }, [vals, añoSel, tributaria.config.regimen]);
 
   /* ─── Helpers ─────────────────────────────────────────── */
   const formatCLP  = (n: number) => `$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
-  const pct        = (n: number) => `${(n * 100).toFixed(0)}%`;
+  const pct        = (n: number | null) => (n === null ? 'sin definir' : porcentaje(n));
 
   const handleAño = (v: string) => {
     const año = Number(v);
@@ -325,10 +322,19 @@ export default function F22() {
             <div className="text-sm text-amber-800">
               <p className="font-semibold mb-1">Estimación orientativa — no reemplaza declaración oficial</p>
               <p>Los valores se pre-cargan desde los asientos contables del año comercial {añoSel - 1}.
-                Puedes ajustarlos manualmente activando el <strong>Modo Edición</strong>. La tasa aplicada
-                es {pct(TASA_PRIMERA_CATEGORIA[añoSel] ?? 0.27)} (Primera Categoría AT {añoSel}).</p>
+                Puedes ajustarlos manualmente activando el <strong>Modo Edición</strong>. La tasa de Primera
+                Categoría es <strong>{pct(calc.tasa)}</strong> (año comercial {añoSel - 1}).</p>
             </div>
           </div>
+
+          <SelectorRegimen {...tributaria} />
+          {!tributaria.cargando && calc.tasa === null && (
+            <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+              {tributaria.config.regimen
+                ? `No hay una tasa confirmada para el año comercial ${añoSel - 1} en este régimen: el impuesto no se calcula.`
+                : 'Elige el régimen tributario de la empresa para calcular el impuesto.'}
+            </p>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* ─── Panel izquierdo: datos ─────────────────────── */}
@@ -437,6 +443,7 @@ export default function F22() {
                   <div className="my-2 border-t border-gray-200 dark:border-gray-700" />
                   <Row label="Renta líquida imponible"  value={calc.baseImponible} highlight />
 
+                  {calc.tasa !== null && <>
                   {/* Impuesto */}
                   <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest px-3 pt-3 pb-1">Impuesto</p>
                   <Row label={`Impuesto 1ª categoría (${pct(calc.tasa)})`} value={calc.impuesto} />
@@ -446,10 +453,11 @@ export default function F22() {
                   {/* Créditos */}
                   <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest px-3 pt-3 pb-1">Créditos y Pagos</p>
                   <Row label="PPM acumulado pagado"     value={vals.ppmAcumulado} negative />
+                  </>}
                 </div>
 
                 {/* Resultado */}
-                <div className={`mt-4 rounded-xl p-4 flex items-center gap-4 ${
+                {calc.tasa !== null && <div className={`mt-4 rounded-xl p-4 flex items-center gap-4 ${
                   calc.resultado > 0
                     ? 'bg-red-50 border border-red-200'
                     : calc.resultado < 0
@@ -475,7 +483,7 @@ export default function F22() {
                       {formatCLP(Math.abs(calc.resultado))}
                     </p>
                   </div>
-                </div>
+                </div>}
               </Card>
 
               {/* Notas informativas */}
